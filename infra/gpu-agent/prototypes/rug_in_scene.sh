@@ -10,8 +10,9 @@
 #   corners in the room's own pixels: far-left, far-right, near-right, near-left (the rug's long side along far/near;
 #   TURN 90|180|270 - turn the rug; 90 or 270 put the long side into depth). PREVIEW=1 stops before the model.
 # The product's colour is sacred (owner, 2026-11-30: the evening room turned the cream rug peach and the pile was the model's):
-#   CAST 0 - the room's light only brightens/darkens the rug, never tints it; DETAIL_SIG 8 - the pile up to 8 px from the photo,
-#   only the larger light/volume from the model; the top-down cut should be at least as large as the rug in the frame
+#   CAST 0 - the room's light only brightens/darkens the rug, never tints it; LIGHT_SIG 24 - only the room's broad light
+#   from the model, every detail (pile, pattern) from the photo (DETAIL_SIG 8 left a dark 'embossed' shadow beside a
+#   kilim's motifs: the model's own pattern sat a few px off); the top-down cut should be at least as large as the rug in the frame
 #   (rectify_place.py CANVAS=2400x3600).
 # Fringe (owner, 2026-11-30: the model drew a fringe all round a kilim that has it on 2 ends): FRINGE none|short|long,
 #   FRINGE_CM, SIZE "<W>x<L>" (cm, for the scale). The model may go beyond the outline only where the fringe is, by its
@@ -134,6 +135,6 @@ $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image
 
 echo "== 5. finish"
 GMIN=0.85 EDGE=4 EDGE_DOWN=2 FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
-EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png DETAIL_SIG=${DETAIL_SIG:-8} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png LIGHT_SIG=${LIGHT_SIG:-24} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
 mkdir -p $WK/raw; mv $CUI/output/$NAME/*_0000*.png $WK/raw/ 2>/dev/null || true
 echo "done: $OUTD/${NAME}_${SEED}.png"

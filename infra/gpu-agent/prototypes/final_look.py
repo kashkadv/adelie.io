@@ -25,7 +25,13 @@ w = ndi.gaussian_filter(core.astype(float), 2)[..., None]
 lum = lambda X: X.mean(2) + 1
 sg = e("DETAIL_SIG", 2.5)
 Lr, Lb = lum(R), lum(B)
-Lnew = ndi.gaussian_filter(Lr, sg) * (Lb / ndi.gaussian_filter(Lb, sg))           # model's coarse light x original detail
+if os.environ.get("LIGHT_SIG"):
+    # only the room's broad light from the model, every detail from the photo (2026-11-30: with DETAIL_SIG the model's own
+    # pattern, a few px off the real one, left a dark 'embossed' shadow beside each motif of a kilim)
+    ls = e("LIGHT_SIG", 24)
+    Lnew = Lb * np.clip(ndi.gaussian_filter(Lr, ls) / ndi.gaussian_filter(Lb, ls), e("LIGHT_MIN", 0.6), e("LIGHT_MAX", 1.4))
+else:
+    Lnew = ndi.gaussian_filter(Lr, sg) * (Lb / ndi.gaussian_filter(Lb, sg))       # model's coarse light x original detail
 rug = B / Lb[..., None] * Lnew[..., None]                                       # original chroma at the new luminance
 X = R * (1 - w) + np.clip(rug, 0, 255) * w
 chroma = lambda Y: Y / (Y.sum(2, keepdims=True) + 1)
