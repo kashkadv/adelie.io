@@ -9,6 +9,10 @@
 # Usage: rug_in_scene.sh <name> <room.png> <top-down cut RGBA> "<x,y x,y x,y x,y>" <thickness mm> [seed] [ref photo]
 #   corners in the room's own pixels: far-left, far-right, near-right, near-left (the rug's long side along far/near;
 #   TURN=1 - the long side into depth). PREVIEW=1 stops before the model.
+# The product's colour is sacred (owner, 2026-11-30: the evening room turned the cream rug peach and the pile was the model's):
+#   CAST 0 - the room's light only brightens/darkens the rug, never tints it; DETAIL_SIG 8 - the pile up to 8 px from the photo,
+#   only the larger light/volume from the model; the top-down cut should be at least as large as the rug in the frame
+#   (rectify_place.py CANVAS=2400x3600).
 set -e
 NAME=$1; ROOM=$2; CUT=$3; QUAD=$4; THICK=$5; SEED=${6:-904}; REF=$7
 CUI=~/ComfyUI; P="$(cd "$(dirname "$0")" && pwd)"; PY=$CUI/venv/bin/python
@@ -51,7 +55,7 @@ REFS="${NAME}_ref.png"
 if [ -n "$REF" ]; then $PY -I -c "from PIL import Image; Image.open('$REF').convert('RGB').save('$CUI/input/${NAME}_tex.png')"; REFS="$REFS ${NAME}_tex.png"; fi
 
 echo "== 3. on the floor"
-FIT=0 FILL=none CONTACT=0.12 ALPHA_OUT=$WK/alpha.png $PY -I "$P/place_on_placeholder.py" $WK/room_x2.png $WK/cut_scene.png $WK/placed.png | tail -1
+FIT=0 FILL=none CONTACT=0.12 CAST=${CAST:-0} ALPHA_OUT=$WK/alpha.png $PY -I "$P/place_on_placeholder.py" $WK/room_x2.png $WK/cut_scene.png $WK/placed.png | tail -1
 $PY -I - "$WK" "$CUI/input" "$NAME" "$GEN" <<'EOF'
 import sys, numpy as np
 from PIL import Image
@@ -75,6 +79,6 @@ $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image
 
 echo "== 5. finish"
 GMIN=0.85 EDGE_DOWN=2 FAR=B $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
-ORIG=$WK/cut_scene.png $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+ORIG=$WK/cut_scene.png DETAIL_SIG=${DETAIL_SIG:-8} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
 mkdir -p $WK/raw; mv $CUI/output/$NAME/*_0000*.png $WK/raw/ 2>/dev/null || true
 echo "done: $OUTD/${NAME}_${SEED}.png"
