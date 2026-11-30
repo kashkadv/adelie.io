@@ -222,5 +222,9 @@ fi
 if [ "${SCENE_MATCH:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ]; then
   $PY -I "$P/scene_match.py" $OUTD/${NAME}_${SEED}.png $WK/room_x2.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^saved"
 fi
+# the thickness where it is seen - a side under the lower outline - and elsewhere through contact shadows (owner, 2026-11-30)
+if [ "${DRAW_THICK:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ] && [ -f $WK/edge.txt ]; then
+  $PY -I "$P/rug_thickness.py" $OUTD/${NAME}_${SEED}.png $WK/room_x2.png $WK/alpha.png $WK/edge.txt $OUTD/${NAME}_${SEED}.png
+fi
 mkdir -p $WK/raw; mv $CUI/output/$NAME/*_0000*.png $WK/raw/ 2>/dev/null || true
 echo "done: $OUTD/${NAME}_${SEED}.png"
