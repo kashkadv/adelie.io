@@ -365,9 +365,10 @@ export function SceneLocation({ locationId }: { locationId: string }) {
       : [look(s), s.style].filter(Boolean).join(' · ');
   };
 
-  const placeholder = (key: string) => (
+  /** A scene (or a frame, `wide`) still being made. */
+  const placeholder = (key: string, wide = false) => (
     <div key={key} className="card overflow-hidden rounded-[20px]" aria-hidden="true">
-      <div className="relative aspect-[2/3] animate-pulse bg-hover">
+      <div className={`relative ${wide ? 'aspect-[3/2]' : 'aspect-[2/3]'} animate-pulse bg-hover`}>
         <span className="absolute inset-0 flex items-center justify-center text-muted">
           <RefreshCw size={22} className="animate-spin" />
         </span>
@@ -669,8 +670,8 @@ export function SceneLocation({ locationId }: { locationId: string }) {
         shots.length === 0 && shotsPending.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted">{t('noShots')}</p>
         ) : (
-          <div className="animate-rise grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {shotsPending.map((k) => placeholder(k))}
+          <div className="animate-rise grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {shotsPending.map((k) => placeholder(k, true))}
             {shots.map((s, i) => (
               <article key={s.id} className="card overflow-hidden rounded-[20px]">
                 <button
@@ -684,7 +685,7 @@ export function SceneLocation({ locationId }: { locationId: string }) {
                     src={base ? `${apiUrl}${base}/assets/${s.assetId}` : ''}
                     alt=""
                     loading="lazy"
-                    className="aspect-[3/2] w-full object-cover"
+                    className="h-auto w-full"
                   />
                 </button>
                 <div className="px-3 pt-2.5 pb-3">
