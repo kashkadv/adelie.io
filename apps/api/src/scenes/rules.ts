@@ -102,8 +102,11 @@ export const DEFAULT_RULES: RuleDefault[] = [
 
 export const LIGHT_TEXT: Record<string, string> = {
   sun: 'Light: warm late-afternoon sunlight through the windows, long soft shadows across the floor.',
+  // owner, 2026-11-30: "lamps, dim ambient light" came out as an overcast day - the evening is a sunset now, darker
   evening:
-    'Light: evening, the room lit by warm table and floor lamps, dim ambient light, gentle deep shadows, cosy and calm.',
+    'Light: evening at sunset - the last low golden-orange sun through the windows, warm amber rays and long shadows across ' +
+    'the floor and walls, an orange-pink sunset sky outside; the rest of the room clearly darker than by day, in deep warm ' +
+    'shadow, table and floor lamps switched on with a warm glow. Not daylight, not overcast.',
 };
 
 export const SIZE_MOCK: Record<string, string> = {

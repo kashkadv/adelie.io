@@ -197,7 +197,8 @@ ROOM_NAME = {"living": "living room", "reading": "reading corner", "lobby": "hot
              "kitchen": "dining room"}
 LIGHT = {
     "sun": "Warm late-afternoon sunlight through sheer linen curtains, long soft shadows across the floor.",
-    "evening": "Evening: soft warm light from table and floor lamps switched on, gentle shadows, cosy and calm.",
+    "evening": "Evening at sunset: low golden-orange sun through the windows, warm rays across the floor, an orange-pink sky "
+               "outside, the room darker than by day, table and floor lamps switched on with a warm glow.",
 }
 
 

@@ -677,7 +677,9 @@ export class ScenesController {
       photoPrompt: [
         `a real photograph of a ${typeRule.label} interior`,
         loc.description?.trim().slice(0, 220),
-        r.light === 'evening' ? 'evening, warm lamp light' : 'warm natural daylight',
+        r.light === 'evening'
+          ? 'evening at sunset, golden hour, low warm orange sunlight, dim room, warm lamps on, deep shadows'
+          : 'warm natural daylight',
         'shot on a full-frame camera, natural textures, subtle film grain',
       ]
         .filter(Boolean)
