@@ -72,12 +72,12 @@ if fr in ("short", "long") and fcm > 0 and os.environ.get("SIZE"):
     ppc = k / fcm; rng = np.random.default_rng(7); fl = Image.new("RGBA", c.size, (0, 0, 0, 0)); d = ImageDraw.Draw(fl)
     # thin wavy strands, ~0.5 cm apart, uneven length and tone, softened - a hint the model re-draws, not a drawing
     # it keeps (first try: straight even sticks stayed sticks)
-    lw = max(2, int(round(0.22 * ppc))); step = max(2, int(round(0.5 * ppc)))
+    lw = max(2, int(round(0.32 * ppc))); step = max(2, int(round(0.45 * ppc)))
     span = (x0, x1) if tb else (y0, y1)
     for t in range(span[0] + step // 2, span[1], step):
         for side in (0, 1):
-            L = k * rng.uniform(0.7, 1.0); sh = rng.uniform(0.82, 1.06); amp = rng.uniform(0.05, 0.25) * ppc
-            cc = tuple(int(min(255, v * sh)) for v in col) + (int(rng.uniform(170, 235)),)
+            L = k * rng.uniform(0.7, 1.0); sh = rng.uniform(0.92, 1.08); amp = rng.uniform(0.05, 0.25) * ppc
+            cc = tuple(int(min(255, v * sh)) for v in col) + (int(rng.uniform(215, 255)),)
             ph = rng.uniform(0, 6.3); pts = []
             for u in np.linspace(0, 1, 6):
                 off = t + amp * np.sin(ph + u * 4) * u                        # the strand bends more towards its tip
@@ -86,7 +86,7 @@ if fr in ("short", "long") and fcm > 0 and os.environ.get("SIZE"):
                 else: pts.append((x0 - dist, off) if side == 0 else (x1 + dist, off))
             d.line(pts, fill=cc, width=lw, joint="curve")
     from PIL import ImageFilter
-    fl = fl.filter(ImageFilter.GaussianBlur(max(1, lw / 3)))
+    fl = fl.filter(ImageFilter.GaussianBlur(max(1, lw / 4)))
     fl.transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BICUBIC).save(
         os.path.join(os.path.dirname(out_p), "fringe_sketch.png"))
     print("fringe zone: %s ends, %g cm = %d px" % (fr, fcm, k))
@@ -136,5 +136,10 @@ $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image
 echo "== 5. finish"
 GMIN=0.85 EDGE=4 EDGE_DOWN=2 FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
 EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png LIGHT_SIG=${LIGHT_SIG:-24} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+# the room's light, levels and grain on the product, never its hue (owner, 2026-11-30: "looks stuck on"); the frame must
+# not be cropped for it (the room and the outline line up only at CROP=1, as the agent runs it)
+if [ "${SCENE_MATCH:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ]; then
+  $PY -I "$P/scene_match.py" $OUTD/${NAME}_${SEED}.png $WK/room_x2.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^saved"
+fi
 mkdir -p $WK/raw; mv $CUI/output/$NAME/*_0000*.png $WK/raw/ 2>/dev/null || true
 echo "done: $OUTD/${NAME}_${SEED}.png"
