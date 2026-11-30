@@ -165,6 +165,11 @@ FIT=0 FILL=none CONTACT=0.12 CAST=${CAST:-0} GMIN=1 GMAX=1 ALPHA_OUT=$WK/alpha.p
 if [ -f $WK/fringe_sketch.png ]; then   # the fringe sketch on the floor, for the model only (not part of the rug's outline)
   $PY -I -c "from PIL import Image; b=Image.open('$WK/placed.png').convert('RGBA'); b.alpha_composite(Image.open('$WK/fringe_sketch.png')); b.convert('RGB').save('$WK/placed_model.png')"
 else cp $WK/placed.png $WK/placed_model.png; fi
+# a sketch of the visible side (the faces turned to the camera) for the model to turn into real hanging pile - drawn by
+# geometry alone it read as a cube with a sharp edge (owner, 2026-11-30); a thick product only
+if [ "${THICK:-5}" -ge 8 ] && [ -f $WK/edge.txt ]; then
+  SHADOW=0 $PY -I "$P/rug_thickness.py" $WK/placed_model.png $WK/room_x2.png $WK/alpha.png $WK/edge.txt $WK/placed_model.png | sed 's/^/   side sketch: /'
+fi
 $PY -I - "$WK" "$CUI/input" "$NAME" "$GEN" <<'EOF'
 import sys, numpy as np
 from PIL import Image
@@ -224,7 +229,8 @@ if [ "${SCENE_MATCH:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ]; then
 fi
 # the thickness where it is seen - a side under the lower outline - and elsewhere through contact shadows (owner, 2026-11-30)
 if [ "${DRAW_THICK:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ] && [ -f $WK/edge.txt ]; then
-  $PY -I "$P/rug_thickness.py" $OUTD/${NAME}_${SEED}.png $WK/room_x2.png $WK/alpha.png $WK/edge.txt $OUTD/${NAME}_${SEED}.png
+  # a thick product's side is the model's (from its sketch, taken with the edge band) - here only the shadows
+  SIDE=$([ "${THICK:-5}" -ge 8 ] && echo 0 || echo 1) $PY -I "$P/rug_thickness.py" $OUTD/${NAME}_${SEED}.png $WK/room_x2.png $WK/alpha.png $WK/edge.txt $OUTD/${NAME}_${SEED}.png
 fi
 mkdir -p $WK/raw; mv $CUI/output/$NAME/*_0000*.png $WK/raw/ 2>/dev/null || true
 echo "done: $OUTD/${NAME}_${SEED}.png"
