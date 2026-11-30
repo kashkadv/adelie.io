@@ -8,7 +8,7 @@
 #   5. sharp floor back, original pattern + fibres with the model's light (rerender_finish.py, final_look.py)
 # Usage: rug_in_scene.sh <name> <room.png> <top-down cut RGBA> "<x,y x,y x,y x,y>" <thickness mm> [seed] [ref photo]
 #   corners in the room's own pixels: far-left, far-right, near-right, near-left (the rug's long side along far/near;
-#   TURN=1 - the long side into depth). PREVIEW=1 stops before the model.
+#   TURN 90|180|270 - turn the rug; 90 or 270 put the long side into depth). PREVIEW=1 stops before the model.
 # The product's colour is sacred (owner, 2026-11-30: the evening room turned the cream rug peach and the pile was the model's):
 #   CAST 0 - the room's light only brightens/darkens the rug, never tints it; DETAIL_SIG 8 - the pile up to 8 px from the photo,
 #   only the larger light/volume from the model; the top-down cut should be at least as large as the rug in the frame
@@ -35,7 +35,8 @@ from scipy.spatial import ConvexHull
 cut_p, room_p, room2_p, quad, out_p, ref_p = sys.argv[1:7]
 import os
 c = Image.open(cut_p).convert("RGBA"); R = Image.open(room2_p); s = R.size[0] / Image.open(room_p).size[0]
-if os.environ.get("TURN") == "1": c = c.transpose(Image.ROTATE_90)      # long side into depth (e.g. along a sofa); s = R.size[0] / Image.open(room_p).size[0]
+TURN = {"1": Image.ROTATE_90, "90": Image.ROTATE_90, "180": Image.ROTATE_180, "270": Image.ROTATE_270}.get(os.environ.get("TURN", ""))
+if TURN is not None: c = c.transpose(TURN)      # 90/270: long side into depth (e.g. along a sofa); 180: the other end near; s = R.size[0] / Image.open(room_p).size[0]
 a = np.asarray(c.split()[3]) > 128; ys, xs = np.nonzero(a); pts = np.stack([xs, ys], 1).astype(float)
 q = pts[ConvexHull(pts).vertices]
 ar = lambda p: 0.5 * abs(np.dot(p[:, 0], np.roll(p[:, 1], 1)) - np.dot(p[:, 1], np.roll(p[:, 0], 1)))
