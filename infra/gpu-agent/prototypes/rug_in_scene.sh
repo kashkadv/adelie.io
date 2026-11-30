@@ -32,7 +32,7 @@ if [ "${UPSCALE:-lanczos}" = "esrgan" ]; then $PY -I "$P/scene_up2x.py" $WK/room
 else $PY -I -c "from PIL import Image; r=Image.open('$WK/room.png').convert('RGB'); r.resize((r.width*2, r.height*2), Image.LANCZOS).save('$WK/room_x2.png')"; fi
 
 echo "== 2. rug onto the marked corners"
-$PY -I - "$CUT" $WK/room.png $WK/room_x2.png "$QUAD" $WK/cut_scene.png "$CUI/input/${NAME}_ref.png" <<'EOF'
+THICK_MM=$THICK $PY -I - "$CUT" $WK/room.png $WK/room_x2.png "$QUAD" $WK/cut_scene.png "$CUI/input/${NAME}_ref.png" <<'EOF'
 import sys, numpy as np
 from PIL import Image
 from scipy.spatial import ConvexHull
@@ -41,6 +41,30 @@ import os
 c = Image.open(cut_p).convert("RGBA"); R = Image.open(room2_p); s = R.size[0] / Image.open(room_p).size[0]
 TURN = {"1": Image.ROTATE_90, "90": Image.ROTATE_90, "180": Image.ROTATE_180, "270": Image.ROTATE_270}.get(os.environ.get("TURN", ""))
 if TURN is not None: c = c.transpose(TURN)      # 90/270: long side into depth (e.g. along a sofa); 180: the other end near; s = R.size[0] / Image.open(room_p).size[0]
+if os.environ.get("TEXTURE"):
+    # The close-up's fine texture woven into the whole product at its real scale (C, 2026-11-30): its plain areas give a
+    # detail map (brightness / its blur), tiled with random offsets; the product's own colour and larger shapes stay.
+    from scipy import ndimage as ndi
+    tex = np.asarray(Image.open(os.environ["TEXTURE"]).convert("RGB")).astype(float)
+    k_ = (float(os.environ.get("TEX_CM", 40)) * (np.asarray(c.split()[3]) > 128).any(0).sum() /
+          float(os.environ.get("SIZE_ACROSS", 150))) / tex.shape[1]        # close-up width in cut px / its own px
+    tex = np.asarray(Image.fromarray(tex.astype(np.uint8)).resize((max(8, int(tex.shape[1] * k_)), max(8, int(tex.shape[0] * k_))), Image.LANCZOS)).astype(float)
+    tl = tex.mean(2); det = tl / (ndi.gaussian_filter(tl, 4) + 1)
+    det = np.clip(det, 0.4, 1.8)
+    th, tw = det.shape; Hc, Wc = c.size[1], c.size[0]; rng = np.random.default_rng(3)
+    big = np.ones((Hc, Wc))
+    for yy in range(0, Hc, th // 2):
+        for xx in range(0, Wc, tw // 2):
+            oy, ox = rng.integers(0, th // 2), rng.integers(0, tw // 2)
+            patch = det[oy:oy + th // 2, ox:ox + tw // 2]; ph_, pw_ = patch.shape
+            big[yy:yy + ph_, xx:xx + pw_] = patch[:min(ph_, Hc - yy), :min(pw_, Wc - xx)]
+    big = ndi.gaussian_filter(big, 0.6)
+    arr = np.asarray(c).astype(float); L0 = arr[..., :3].mean(2) + 1
+    base = ndi.gaussian_filter(L0, 3)
+    gain = (base * big / L0)[..., None]
+    arr[..., :3] = np.clip(arr[..., :3] * gain, 0, 255)
+    c = Image.fromarray(arr.astype(np.uint8), "RGBA")
+    print("texture from the close-up: %dx%d px tile in the cut" % (tw, th))
 a = np.asarray(c.split()[3]) > 128; ys, xs = np.nonzero(a); pts = np.stack([xs, ys], 1).astype(float)
 q = pts[ConvexHull(pts).vertices]
 ar = lambda p: 0.5 * abs(np.dot(p[:, 0], np.roll(p[:, 1], 1)) - np.dot(p[:, 1], np.roll(p[:, 0], 1)))
@@ -53,6 +77,17 @@ def H(src, dst):
     return np.linalg.svd(np.array(A))[2][-1].reshape(3, 3)
 Hi = H(dst, src); Hi /= Hi[2, 2]                                      # output -> source, as PIL wants
 w = c.transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BICUBIC); w.save(out_p)
+# How far the product may show its side below the near edge and its pile beyond the outline (owner, 2026-11-30: a 1 cm
+# shaggy rug came out flat as a sticker - the limit of 2 px was meant for a 5 mm kilim): its thickness at the near edge's
+# scale in the frame (x2 canvas px)
+if os.environ.get("SIZE") and os.environ.get("THICK_MM"):
+    bw_, bh_ = (xs.max() - xs.min() + 1), (ys.max() - ys.min() + 1)
+    cms = sorted(float(v) for v in os.environ["SIZE"].split("x"))
+    near_cm = cms[1] if bw_ >= bh_ else cms[0]                            # the near edge is the cut's bottom edge
+    ppc = np.linalg.norm(dst[2] - dst[3]) / near_cm
+    side = float(os.environ["THICK_MM"]) / 10 * ppc
+    open(os.path.join(os.path.dirname(out_p), "edge.txt"), "w").write("%d %d\n" % (max(2, round(side * 0.9)), max(4, round(side * 1.2))))
+    print("thickness %s mm = %.1f px at the near edge" % (os.environ["THICK_MM"], side))
 # where the fringe may be drawn: strips beyond the chosen ends, in the cut's own space, warped the same way
 fr = os.environ.get("FRINGE", "none"); fcm = float(os.environ.get("FRINGE_CM") or 0)
 z = np.zeros(a.shape, np.uint8)
@@ -115,10 +150,13 @@ if fr in ("short", "long") and fcm > 0 and os.environ.get("SIZE"):
 Image.fromarray(z).transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BILINEAR).save(
     os.path.join(os.path.dirname(out_p), "fringe_zone.png"))
 cc = c.crop(c.getbbox()); bg = Image.new("RGBA", cc.size, (255, 255, 255, 255)); bg.alpha_composite(cc)
-bg.convert("RGB").save(ref_p); print("rug on corners", dst.round().astype(int).tolist(), "canvas", R.size)
+bg = bg.convert("RGB"); bg.thumbnail((1024, 1024)); bg.save(ref_p); print("rug on corners", dst.round().astype(int).tolist(), "canvas", R.size)
 EOF
 REFS="${NAME}_ref.png"
-if [ -n "$REF" ]; then $PY -I -c "from PIL import Image; Image.open('$REF').convert('RGB').save('$CUI/input/${NAME}_tex.png')"; REFS="$REFS ${NAME}_tex.png"; fi
+# a texture close-up as the model's reference, at ~1 MP (a 2000x2500 photo ran the 8 GB card out of memory, 2026-11-30)
+if [ -n "$REF" ]; then $PY -I -c "from PIL import Image; im=Image.open('$REF').convert('RGB'); im.thumbnail((1024, 1024)); im.save('$CUI/input/${NAME}_tex.png')"; REFS="${NAME}_tex.png"; fi
+# with a close-up the model gets it INSTEAD of the product's own picture (the model and 3 pictures do not fit in 8 GB; the
+# pattern comes from the photo anyway - from the model only the texture is taken)
 
 echo "== 3. on the floor"
 # GMIN=GMAX=1: no light from the floor under the product here - it carried the concrete's blotches and reflections onto
@@ -134,7 +172,11 @@ from scipy import ndimage as ndi
 wk, inp, name, gen = sys.argv[1:5]; G = tuple(int(v) for v in gen.split("x"))
 A = Image.open(wk + "/alpha.png"); a = np.asarray(A.resize(G)) > 128
 # a thin band round the outline (soft wool edge), never below the near edge (no thick side), plus the fringe strips
-yy, xx = np.mgrid[-4:5, -4:5]; S = (yy ** 2 + xx ** 2 <= 16) & (yy >= -1)
+import os
+ed, eg = (map(int, open(wk + "/edge.txt").read().split()) if os.path.exists(wk + "/edge.txt") else (2, 8))
+k = G[0] / Image.open(wk + "/alpha.png").size[0]                     # x2 canvas -> generation size
+r = max(4, round(eg * k)); d_ = max(1, round(ed * k))
+yy, xx = np.mgrid[-r:r + 1, -r:r + 1]; S = (yy ** 2 + xx ** 2 <= r * r) & (yy >= -d_)
 z = np.asarray(Image.open(wk + "/fringe_zone.png").convert("L").resize(G)) > 64
 m = ndi.binary_dilation(a, structure=S[::-1, ::-1]) | ndi.binary_dilation(z, iterations=2)
 Image.fromarray((m * 255).astype(np.uint8)).convert("RGB").save(f"{inp}/{name}_mask.png")
@@ -144,7 +186,12 @@ EOF
 if [ -n "$PREVIEW" ]; then echo "preview: $WK/placed.png"; exit 0; fi   # check the corners before the model runs
 
 echo "== 4. re-render the rug ($GEN)"
+rm -f $CUI/output/$NAME/rug_*.png   # a frame left from an earlier run must not be taken for this one
 sed "s/{THICK}/$THICK/" "$P/recipes/prompt_rug_rerender_scene_v1.txt" > $WK/p_rr.txt
+if [ -n "$REF" ]; then sed -i "s|image 2 shows the same rug|image 2 is a close-up of this very rug's texture and pile - give the rug exactly this texture|" $WK/p_rr.txt; fi
+if [ "${THICK:-5}" -ge 8 ]; then   # a thick or shaggy product shows its pile at the edges (it came out flat, 2026-11-30)
+  sed -i "s|The rug is thin, only about $THICK mm: it lies completely flat on the floor with no visible side or thickness.|The rug is about $THICK mm thick with a soft deep pile: it lies flat on the floor, its near edge shows the soft thickness of the pile and the fibres overhang its edges a little, exactly as in image 2.|" $WK/p_rr.txt
+fi
 case "${FRINGE:-none}" in
   short) FR="Only its two short ends have a soft natural wool fringe about ${FRINGE_CM} cm long lying loosely on the floor; its two long edges are straight and neat with no fringe." ;;
   long)  FR="Only its two long edges have a soft natural wool fringe about ${FRINGE_CM} cm long lying loosely on the floor; its two short ends are straight and neat with no fringe." ;;
@@ -158,8 +205,9 @@ free; $PY -I "$P/scene_up2x.py" $CUI/output/$NAME/rug_00001_.png $WK/rug_x2.png 
 $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image.open('$WK/placed.png').size, Image.LANCZOS).save('$WK/rug_x2.png')"   # the scene's own size
 
 echo "== 5. finish"
-GMIN=0.85 EDGE=4 EDGE_DOWN=2 FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
-EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png LIGHT_SIG=${LIGHT_SIG:-120} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+read ED EG < <(cat $WK/edge.txt 2>/dev/null || echo "2 8") || true
+GMIN=0.85 EDGE=$(( EG / 2 > 4 ? EG / 2 : 4 )) EDGE_DOWN=$ED FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
+EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png FINE_SIG=${FINE_SIG:-} LIGHT_SIG=${LIGHT_SIG:-120} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
 # the room's light, levels and grain on the product, never its hue (owner, 2026-11-30: "looks stuck on"); the frame must
 # not be cropped for it (the room and the outline line up only at CROP=1, as the agent runs it)
 if [ "${SCENE_MATCH:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ]; then

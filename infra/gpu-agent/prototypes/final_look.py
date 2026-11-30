@@ -32,6 +32,11 @@ if os.environ.get("LIGHT_SIG"):
     Lnew = Lb * np.clip(ndi.gaussian_filter(Lr, ls) / ndi.gaussian_filter(Lb, ls), e("LIGHT_MIN", 0.6), e("LIGHT_MAX", 1.4))
 else:
     Lnew = ndi.gaussian_filter(Lr, sg) * (Lb / ndi.gaussian_filter(Lb, sg))       # model's coarse light x original detail
+if os.environ.get("FINE_SIG"):
+    # the finest detail (threads, pile) from the model, which saw a close-up of the texture; everything larger - pattern,
+    # shapes, light - stays as above (2026-11-30: the main photo has ~6 px/cm, the frame needs ~9)
+    fs = e("FINE_SIG", 2.5)
+    Lnew = ndi.gaussian_filter(Lnew, fs) * np.clip(Lr / ndi.gaussian_filter(Lr, fs), 0.5, 1.6)
 rug = B / Lb[..., None] * Lnew[..., None]                                       # original chroma at the new luminance
 X = R * (1 - w) + np.clip(rug, 0, 255) * w
 chroma = lambda Y: Y / (Y.sum(2, keepdims=True) + 1)
