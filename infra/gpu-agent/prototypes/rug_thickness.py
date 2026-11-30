@@ -6,7 +6,7 @@ volume shows through shadows"). No model - plain geometry on the finished frame:
   2. shadows: a soft contact shadow on the floor round the whole outline, as wide as the thickness (all faces), plus a
      tighter, deeper line right under the side.
 Usage: rug_thickness.py frame.png room.png outline_alpha.png edge.txt out.png
-env: SIDE 1 (0 = shadows only), SIDE_DARK 0.6 (side brightness at its top), SIDE_FADE 0.7 (extra at its bottom), SHADOW 0.22, SHADOW_K 1.4"""
+env: SIDE 1 (0 = shadows only), SIDE_DARK 0.6 (side brightness at its top), SIDE_FADE 0.7 (extra at its bottom), SHADOW 0.14, SHADOW_K 0.5 (a wide, dark shadow read as a halo, 2026-11-30)"""
 import os, sys
 import numpy as np
 from PIL import Image
@@ -64,10 +64,10 @@ body = a | side
 
 # 2. shadows on the floor: round the whole outline (as wide as the thickness) and a deeper line under the side
 dist = ndi.distance_transform_edt(~body)
-reach = max(2.0, side_near * e("SHADOW_K", 1.4))
-sh = e("SHADOW", 0.22) * np.exp(-dist / reach) * (~body)
+reach = max(2.0, side_near * e("SHADOW_K", 0.5))
+sh = e("SHADOW", 0.14) * np.exp(-dist / reach) * (~body)
 under = ndi.binary_dilation(side, iterations=2) & ~body
-sh = np.maximum(sh, ndi.gaussian_filter(under.astype(float), 1.5) * e("SHADOW", 0.22) * 1.5 * (~body))
+sh = np.maximum(sh, ndi.gaussian_filter(under.astype(float), 1.5) * e("SHADOW", 0.14) * 1.5 * (~body))
 Y = Y * (1 - np.clip(sh, 0, 0.6))[..., None]
 Image.fromarray(Y.clip(0, 255).astype(np.uint8)).save(out_p)
 print("thickness: side %.0f px at the near edge, %d px of side drawn, contact shadow %.0f px" % (side_near, side.sum(), reach))

@@ -213,9 +213,11 @@ free; $PY -I "$P/scene_up2x.py" $CUI/output/$NAME/rug_00001_.png $WK/rug_x2.png 
 $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image.open('$WK/placed.png').size, Image.LANCZOS).save('$WK/rug_x2.png')"   # the scene's own size
 
 echo "== 5. finish"
+# GMIN=GMAX=1: the floor round the product stays the room's - the model's light on it made a pale halo (2026-11-30); the
+# contact shadow is rug_thickness.py's
 read ED EG < <(cat $WK/edge.txt 2>/dev/null || echo "2 8") || true
-GMIN=0.85 EDGE=$(( EG / 2 > 4 ? EG / 2 : 4 )) EDGE_DOWN=$ED FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
-EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png FINE_SIG=${FINE_SIG:-} LIGHT_SIG=${LIGHT_SIG:-120} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+GMIN=1 GMAX=1 EDGE=$(( EG / 2 > 4 ? EG / 2 : 4 )) EDGE_DOWN=$ED FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
+GRADE=${GRADE:-0} EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png FINE_SIG=${FINE_SIG:-} LIGHT_SIG=${LIGHT_SIG:-120} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
 # A thick product's edges from the model (owner: "volume means the edges"): a band along the outline - about 1.5x the
 # thickness inside, out to the pile's reach outside and the side below the near edge - comes from the model's frame
 # (fluffy tufts over the edge, the pile's thickness); the surface inside stays as above, true to the photo

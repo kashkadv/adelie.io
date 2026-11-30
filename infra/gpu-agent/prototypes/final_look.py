@@ -44,20 +44,23 @@ cR, cB = chroma(R)[core], chroma(B)[core]
 corr = np.mean([np.corrcoef(cR[:, k], cB[:, k])[0, 1] for k in range(3)])
 print("pattern match, model re-render vs original (chroma correlation inside the rug): %.3f  (1.0 = identical)" % corr)
 
-# 2. soft warm look, less yellow (half strength on the rug)
-s = (1 - 0.5 * ndi.gaussian_filter(a.astype(float), 6))[..., None]
-m = X.mean()
-G = m + (X - m) * e("CONTRAST", 0.92)
-G = G + e("LIFT", 10) * (1 - G / 255) ** 2
-G = G + e("BLOOM", 0.10) * ndi.gaussian_filter(np.clip(G - 200, 0, None), (18, 18, 0))
-X = X * (1 - s) + G * s
-# neutral white balance: bright, low-saturation pixels outside the rug (walls, ceiling, curtains) go to a barely warm white
-sat = (X.max(2) - X.min(2)) / (X.max(2) + 1); Lx = X.mean(2)
-ref = (~ndi.binary_dilation(a, iterations=30)) & (sat < 0.22) & (Lx > np.percentile(Lx, 70)) & (Lx < 245)
-TGT = np.array([float(v) for v in os.environ.get("WB_TARGET", "1.0,0.975,0.935").split(",")])
-mean = X[ref].mean(0); gain_wb = (TGT / TGT.mean()) / (mean / mean.mean())
-print("white balance: neutral areas were %s -> gains %s" % (np.round(mean / mean.mean(), 3), np.round(gain_wb, 3)))
-X = X * gain_wb
+# GRADE=0: a library scene as the owner chose it - the room is not graded (2026-11-30: the whole floor came out 9-16%
+# brighter, a pale "halo" round the rug); the product is matched to the room by scene_match.py instead
+if os.environ.get("GRADE", "1") != "0":
+    # 2. soft warm look, less yellow (half strength on the rug)
+    s = (1 - 0.5 * ndi.gaussian_filter(a.astype(float), 6))[..., None]
+    m = X.mean()
+    G = m + (X - m) * e("CONTRAST", 0.92)
+    G = G + e("LIFT", 10) * (1 - G / 255) ** 2
+    G = G + e("BLOOM", 0.10) * ndi.gaussian_filter(np.clip(G - 200, 0, None), (18, 18, 0))
+    X = X * (1 - s) + G * s
+    # neutral white balance: bright, low-saturation pixels outside the rug (walls, ceiling, curtains) go to a barely warm white
+    sat = (X.max(2) - X.min(2)) / (X.max(2) + 1); Lx = X.mean(2)
+    ref = (~ndi.binary_dilation(a, iterations=30)) & (sat < 0.22) & (Lx > np.percentile(Lx, 70)) & (Lx < 245)
+    TGT = np.array([float(v) for v in os.environ.get("WB_TARGET", "1.0,0.975,0.935").split(",")])
+    mean = X[ref].mean(0); gain_wb = (TGT / TGT.mean()) / (mean / mean.mean())
+    print("white balance: neutral areas were %s -> gains %s" % (np.round(mean / mean.mean(), 3), np.round(gain_wb, 3)))
+    X = X * gain_wb
 # no blown highlights: soft shoulder above KNEE, the rug capped lower so its wool keeps texture
 def shoulder(v, knee, top):
     over = np.clip(v - knee, 0, None); return np.where(v > knee, knee + (top - knee) * (1 - np.exp(-over / (top - knee))), v)
