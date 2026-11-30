@@ -1,6 +1,6 @@
 'use client';
 
-import { Brush, Eraser, Square, Undo2, X } from 'lucide-react';
+import { Brush, Eraser, RefreshCw, Square, Undo2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -310,8 +310,11 @@ export function AreaRefine({
               type="button"
               onClick={() => void submit()}
               disabled={busy || !instruction.trim()}
-              className="btn-primary w-auto px-5"
+              aria-busy={busy}
+              className="btn-primary flex w-auto items-center gap-2 px-5"
             >
+              {busy && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
+
               {t('refineSubmit')}
             </button>
           </div>

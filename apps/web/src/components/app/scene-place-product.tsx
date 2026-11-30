@@ -1,6 +1,6 @@
 'use client';
 
-import { ImagePlus, RotateCcw, Undo2, X } from 'lucide-react';
+import { ImagePlus, RefreshCw, RotateCcw, Undo2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -364,7 +364,9 @@ export function PlaceProduct({
         <div className="glass glass-strong mx-auto grid max-w-4xl gap-3 rounded-[28px] p-4">
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-60 flex-[2_1_16rem]">
-              <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('placeProduct')}</span>
+              <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                {t('placeProduct')}
+              </span>
               <Select
                 ariaLabel={t('placeProduct')}
                 value={productId}
@@ -382,8 +384,8 @@ export function PlaceProduct({
                 options={catalogue.map((c) => ({ value: c.id, label: c.title, hint: c.channel }))}
               />
             </div>
-            <label className="block w-28">
-              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
+            <label className="block w-32">
+              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
                 {t('placeWidth')}
                 <InfoTip text={t('placeSizeHint')} />
               </span>
@@ -394,8 +396,10 @@ export function PlaceProduct({
                 onChange={(e) => setWidth(digits(e.target.value))}
               />
             </label>
-            <label className="block w-28">
-              <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('placeLength')}</span>
+            <label className="block w-32">
+              <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                {t('placeLength')}
+              </span>
               <input
                 className="field"
                 inputMode="numeric"
@@ -403,8 +407,10 @@ export function PlaceProduct({
                 onChange={(e) => setLength(digits(e.target.value))}
               />
             </label>
-            <label className="block w-28">
-              <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('placeThickness')}</span>
+            <label className="block w-32">
+              <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                {t('placeThickness')}
+              </span>
               <input
                 className="field"
                 inputMode="numeric"
@@ -412,8 +418,10 @@ export function PlaceProduct({
                 onChange={(e) => setThickness(digits(e.target.value))}
               />
             </label>
-            <div className="w-24">
-              <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('refineCount')}</span>
+            <div className="w-44">
+              <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                {t('refineCount')}
+              </span>
               <Select
                 ariaLabel={t('refineCount')}
                 value={count}
@@ -440,8 +448,10 @@ export function PlaceProduct({
               />
             </div>
             {fringe !== 'none' && (
-              <label className="block w-28">
-                <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('placeFringeCm')}</span>
+              <label className="block w-32">
+                <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('placeFringeCm')}
+                </span>
                 <input
                   className="field"
                   inputMode="numeric"
@@ -538,8 +548,11 @@ export function PlaceProduct({
               type="button"
               onClick={() => void submit()}
               disabled={busy || !ready}
-              className="btn-primary w-auto px-5"
+              aria-busy={busy}
+              className="btn-primary flex w-auto items-center gap-2 px-5"
             >
+              {busy && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
+
               {t('placeSubmit')}
             </button>
           </div>

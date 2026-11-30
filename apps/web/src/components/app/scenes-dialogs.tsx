@@ -10,6 +10,7 @@ import {
   MapPin,
   PencilLine,
   Plus,
+  RefreshCw,
   RotateCcw,
   ScrollText,
   Sparkles,
@@ -395,8 +396,10 @@ export function AddScenesDialog({
           <button
             type="submit"
             disabled={busy || (!sceneType && !sketchId) || uploading}
-            className="btn-primary w-auto px-5"
+            aria-busy={busy}
+            className="btn-primary flex w-auto items-center gap-2 px-5"
           >
+            {busy && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
             {t('addScenesSubmit')}
           </button>
         </>
@@ -866,8 +869,10 @@ export function RefineDialog({
           <button
             type="submit"
             disabled={busy || !instruction.trim()}
-            className="btn-primary w-auto px-5"
+            aria-busy={busy}
+            className="btn-primary flex w-auto items-center gap-2 px-5"
           >
+            {busy && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
             {t('refineSubmit')}
           </button>
         </>
