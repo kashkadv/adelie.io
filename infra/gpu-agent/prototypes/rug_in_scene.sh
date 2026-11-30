@@ -64,31 +64,53 @@ if fr in ("short", "long") and fcm > 0 and os.environ.get("SIZE"):
         z[max(0, y0 - k):y0, x0:x1 + 1] = 255; z[y1 + 1:y1 + 1 + k, x0:x1 + 1] = 255
     else:
         z[y0:y1 + 1, max(0, x0 - k):x0] = 255; z[y0:y1 + 1, x1 + 1:x1 + 1 + k] = 255
-    # a sketch of the fringe for the model (tested 2026-11-30: from bare floor it drew none): bundles of strands in the
-    # rug's edge colour, ~1 cm apart, of slightly uneven length; the model turns them into real wool
-    from PIL import ImageDraw
-    rgb = np.asarray(c.convert("RGB")).astype(float); edge = a & ~__import__("scipy.ndimage", fromlist=["x"]).binary_erosion(a, iterations=max(3, k // 3))
-    col = np.median(rgb[edge & (rgb.mean(2) > np.percentile(rgb[edge].mean(1), 60))], 0)
-    ppc = k / fcm; rng = np.random.default_rng(7); fl = Image.new("RGBA", c.size, (0, 0, 0, 0)); d = ImageDraw.Draw(fl)
-    # thin wavy strands, ~0.5 cm apart, uneven length and tone, softened - a hint the model re-draws, not a drawing
-    # it keeps (first try: straight even sticks stayed sticks)
-    lw = max(2, int(round(0.32 * ppc))); step = max(2, int(round(0.45 * ppc)))
-    span = (x0, x1) if tb else (y0, y1)
-    for t in range(span[0] + step // 2, span[1], step):
-        for side in (0, 1):
-            L = k * rng.uniform(0.7, 1.0); sh = rng.uniform(0.92, 1.08); amp = rng.uniform(0.05, 0.25) * ppc
-            cc = tuple(int(min(255, v * sh)) for v in col) + (int(rng.uniform(215, 255)),)
-            ph = rng.uniform(0, 6.3); pts = []
-            for u in np.linspace(0, 1, 6):
-                off = t + amp * np.sin(ph + u * 4) * u                        # the strand bends more towards its tip
-                dist = u * L
-                if tb: pts.append((off, y0 - dist) if side == 0 else (off, y1 + dist))
-                else: pts.append((x0 - dist, off) if side == 0 else (x1 + dist, off))
-            d.line(pts, fill=cc, width=lw, joint="curve")
-    from PIL import ImageFilter
-    fl = fl.filter(ImageFilter.GaussianBlur(max(1, lw / 4)))
-    fl.transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BICUBIC).save(
-        os.path.join(os.path.dirname(out_p), "fringe_sketch.png"))
+    # The real fringe from the product photo (owner, 2026-11-30: a drawn fringe did not look one with the rug): the cut-out
+    # WITH its fringe, turned and warped like the body, taken only beyond the chosen ends; it becomes part of the product.
+    full_p = os.path.join(os.path.dirname(cut_p), "cut_top_full_hr.png"); real = 0
+    if os.path.exists(full_p):
+        fc = Image.open(full_p).convert("RGBA")
+        if TURN is not None: fc = fc.transpose(TURN)
+        fa = np.asarray(fc.split()[3]).astype(float)
+        reach = np.zeros(a.shape, bool); K = 3 * k                           # the photo's own fringe may be longer
+        if tb: reach[max(0, y0 - K):y0, x0:x1 + 1] = True; reach[y1 + 1:y1 + 1 + K, x0:x1 + 1] = True
+        else: reach[y0:y1 + 1, max(0, x0 - K):x0] = True; reach[y0:y1 + 1, x1 + 1:x1 + 1 + K] = True
+        fr_a = np.where(reach, fa, 0); real = int((fr_a > 128).sum())
+        if real > 0.15 * (2 * (bw if tb else bh)) * k:
+            body = np.asarray(c).astype(float); fr_rgb = np.asarray(fc.convert("RGB")).astype(float)
+            al = np.maximum(body[..., 3], fr_a)
+            rgb = np.where((fr_a > body[..., 3])[..., None], fr_rgb, body[..., :3])
+            c = Image.fromarray(np.dstack([rgb, al]).clip(0, 255).astype(np.uint8), "RGBA")
+            z = np.where(fr_a > 20, 255, 0).astype(np.uint8)
+            w = c.transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BICUBIC); w.save(out_p)
+            print("real fringe from the photo: %d px" % real)
+        else:
+            real = 0
+    if real == 0:
+        # a sketch of the fringe for the model (tested 2026-11-30: from bare floor it drew none): bundles of strands in the
+        # rug's edge colour, ~1 cm apart, of slightly uneven length; the model turns them into real wool
+        from PIL import ImageDraw
+        rgb = np.asarray(c.convert("RGB")).astype(float); edge = a & ~__import__("scipy.ndimage", fromlist=["x"]).binary_erosion(a, iterations=max(3, k // 3))
+        col = np.median(rgb[edge & (rgb.mean(2) > np.percentile(rgb[edge].mean(1), 60))], 0)
+        ppc = k / fcm; rng = np.random.default_rng(7); fl = Image.new("RGBA", c.size, (0, 0, 0, 0)); d = ImageDraw.Draw(fl)
+        # thin wavy strands, ~0.5 cm apart, uneven length and tone, softened - a hint the model re-draws, not a drawing
+        # it keeps (first try: straight even sticks stayed sticks)
+        lw = max(2, int(round(0.32 * ppc))); step = max(2, int(round(0.45 * ppc)))
+        span = (x0, x1) if tb else (y0, y1)
+        for t in range(span[0] + step // 2, span[1], step):
+            for side in (0, 1):
+                L = k * rng.uniform(0.7, 1.0); sh = rng.uniform(0.92, 1.08); amp = rng.uniform(0.05, 0.25) * ppc
+                cc = tuple(int(min(255, v * sh)) for v in col) + (int(rng.uniform(215, 255)),)
+                ph = rng.uniform(0, 6.3); pts = []
+                for u in np.linspace(0, 1, 6):
+                    off = t + amp * np.sin(ph + u * 4) * u                        # the strand bends more towards its tip
+                    dist = u * L
+                    if tb: pts.append((off, y0 - dist) if side == 0 else (off, y1 + dist))
+                    else: pts.append((x0 - dist, off) if side == 0 else (x1 + dist, off))
+                d.line(pts, fill=cc, width=lw, joint="curve")
+        from PIL import ImageFilter
+        fl = fl.filter(ImageFilter.GaussianBlur(max(1, lw / 4)))
+        fl.transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BICUBIC).save(
+            os.path.join(os.path.dirname(out_p), "fringe_sketch.png"))
     print("fringe zone: %s ends, %g cm = %d px" % (fr, fcm, k))
 Image.fromarray(z).transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BILINEAR).save(
     os.path.join(os.path.dirname(out_p), "fringe_zone.png"))
@@ -135,7 +157,7 @@ $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image
 
 echo "== 5. finish"
 GMIN=0.85 EDGE=4 EDGE_DOWN=2 FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
-EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png LIGHT_SIG=${LIGHT_SIG:-24} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png LIGHT_SIG=${LIGHT_SIG:-120} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
 # the room's light, levels and grain on the product, never its hue (owner, 2026-11-30: "looks stuck on"); the frame must
 # not be cropped for it (the room and the outline line up only at CROP=1, as the agent runs it)
 if [ "${SCENE_MATCH:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ]; then

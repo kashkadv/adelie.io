@@ -62,4 +62,8 @@ Hi = np.linalg.inv(H); Hi /= Hi[2, 2]
 coef = tuple(Hi.flatten()[:8])
 ph.transform((CW, CH), Image.PERSPECTIVE, coef, Image.BICUBIC, fillcolor=(200, 190, 175)).save(out_photo)
 cut.transform((CW, CH), Image.PERSPECTIVE, coef, Image.BICUBIC).save(out_cut)
+if os.environ.get("FULL_CUT") and os.environ.get("FULL_OUT"):
+    # the same transform for the cut-out WITH its fringe (the corners come from the body only): the real fringe, in place
+    full = Image.open(os.environ["FULL_CUT"]).convert("RGBA").resize(ph.size, Image.LANCZOS)
+    full.transform((CW, CH), Image.PERSPECTIVE, coef, Image.BICUBIC).save(os.environ["FULL_OUT"])
 print("placed: product %.0f%% of the frame width, saved" % (100 * np.ptp(img_pts[:, 0]) / CW), out_photo, out_cut)

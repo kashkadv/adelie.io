@@ -40,5 +40,5 @@ w, h = map(float, '$SIZE'.split('x')); b = Image.open('$WK/cut_body.png').split(
 long_across = (b[2] - b[0]) >= (b[3] - b[1])
 print('%gx%g' % ((max(w, h), min(w, h)) if long_across else (min(w, h), max(w, h))))")
 echo "   size across x along the photo: $SIZE cm"
-SIZE=$SIZE ROT=0 ELEV=90 ROOM_CM=380 CY=0.5 CANVAS=2400x3600 $PY -I "$P/rectify_place.py" $WK/photo.png $WK/cut_body.png $WK/photo_c_hr.png $WK/cut_top_hr.png | tail -1
+FULL_CUT=$WK/cut.png FULL_OUT=$WK/cut_top_full_hr.png SIZE=$SIZE ROT=0 ELEV=90 ROOM_CM=380 CY=0.5 CANVAS=2400x3600 $PY -I "$P/rectify_place.py" $WK/photo.png $WK/cut_body.png $WK/photo_c_hr.png $WK/cut_top_hr.png | tail -1
 echo "done: $WK/cut_top_hr.png"
