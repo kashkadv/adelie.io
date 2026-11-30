@@ -6,7 +6,7 @@ stuck on - whiter, more contrasty and sharper than the soft room, evenly lit whe
      added equally to all channels, so the hue stays;
   3. grain: the room's fine noise (measured on its flat areas) added to the product, no blur - the pile stays sharp.
 Usage: scene_match.py frame.png room.png outline_alpha.png out.png
-env: LIGHT_K 0.5, LIGHT_SIG 0.12, SHADE_MIN 0.75, SHADE_MAX 1.12 (share of the frame's short side), LEVELS 1, GRAIN 1"""
+env: EXPOSE 1 (REF_PCT 50, REF_K 1.0, EXPOSE_MIN 0.6, EXPOSE_MAX 1.05), LIGHT_K 0.5, LIGHT_SIG 0.12, SHADE_MIN 0.75, SHADE_MAX 1.12 (share of the frame's short side), LEVELS 1, GRAIN 1"""
 import os, sys
 import numpy as np
 from PIL import Image
@@ -28,6 +28,22 @@ mid = np.median(fill[a])
 shade = np.clip((fill / mid) ** e("LIGHT_K", 0.5), e("SHADE_MIN", 0.75), e("SHADE_MAX", 1.12))
 Y = X * np.where(a[..., None], shade[..., None], 1.0)
 print("floor light under the product: %.2f..%.2f of its middle" % (shade[a].min(), shade[a].max()))
+
+# 1b. exposure (owner, 2026-11-30: "brighter than it should be"): the product's light base no brighter than the room's own
+# light fabrics in the same light - the brightest low-saturation things in the lower part of the frame (sofa, throw, vase),
+# not the window or the fire. Equal on all channels: the hue stays.
+if e("EXPOSE", 1):
+    sat = (R.max(2) - R.min(2)) / (R.max(2) + 1)
+    # light fabrics at the product's own depth (the rows it spans): the same distance from the light and the camera
+    ys_ = np.nonzero(a)[0]; band_ = np.zeros_like(a); band_[ys_.min():ys_.max() + 1] = True
+    refm = band_ & ~ndi.binary_dilation(a, iterations=30) & (sat < 0.15) & (L < 245)
+    Ly = Y.mean(2); sy = (Y.max(2) - Y.min(2)) / (Y.max(2) + 1)
+    base = a & (sy < 0.15) & (Ly > np.percentile(Ly[a], 40))
+    if refm.sum() > 2000 and base.sum() > 500:
+        ref = np.percentile(L[refm], e("REF_PCT", 50)); cur = np.median(Ly[base])
+        k = float(np.clip(ref * e("REF_K", 1.0) / cur, e("EXPOSE_MIN", 0.6), e("EXPOSE_MAX", 1.05)))
+        Y = np.where(a[..., None], Y * k, Y)
+        print("exposure: room's light fabrics %.0f, product base %.0f -> x%.2f" % (ref, cur, k))
 
 # 2. the room's black and white levels (luminance, equal on all channels)
 if e("LEVELS", 1):
