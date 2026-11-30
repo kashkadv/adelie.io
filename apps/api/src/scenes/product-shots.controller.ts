@@ -12,6 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import type { Request } from 'express';
 import { Prisma } from '@adelie/db';
 import { assetFile, MIME_EXT, readBinary, saveAsset } from '../assets/storage.js';
@@ -24,6 +25,7 @@ import {
   type WorkspaceRequestContext,
 } from '../workspaces/workspace-access.guard.js';
 import { parsePlacement, productPhotos } from './product-shot.js';
+import { improveRefineRequest } from './refine-request.js';
 import { seedsFor } from './scenes.js';
 
 type Ctx = { workspace: WorkspaceRequestContext };
@@ -98,7 +100,13 @@ export class ProductShotsController {
         ...productPhotos(product).map((url) => ({ url })),
       ],
       last: p
-        ? { widthCm: p['widthCm'], lengthCm: p['lengthCm'], thicknessMm: p['thicknessMm'] }
+        ? {
+            widthCm: p['widthCm'],
+            lengthCm: p['lengthCm'],
+            thicknessMm: p['thicknessMm'],
+            fringe: p['fringe'] ?? null,
+            fringeCm: p['fringeCm'] ?? null,
+          }
         : null,
     };
   }
@@ -195,6 +203,7 @@ export class ProductShotsController {
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: Record<string, unknown> | undefined,
+    @Session() session: UserSession,
     @Req() request: Ctx,
   ) {
     const ctx = request.workspace;
@@ -212,6 +221,18 @@ export class ProductShotsController {
     if (!parsed.ok) throw new BadRequestException({ errors: { [parsed.error]: 'invalid' } });
     const photoAssetId = await this.photoAsset(ctx, projectId, product, body?.['photo']);
     const pl = parsed.placement;
+    // the owner's wish in any language -> one concrete English sentence for the model (as "Refine"); without AI as is
+    const notesEn = pl.notes
+      ? ((await improveRefineRequest(db, {
+          workspaceId: ctx.workspaceId,
+          projectId,
+          userId: session.user.id,
+          request: `About the rug placed on the floor (only the rug, its fringe and edges): ${pl.notes}`,
+          area: false,
+          sceneType: scene.sceneType,
+          location: null,
+        })) ?? pl.notes)
+      : '';
     const params = {
       locationId: scene.locationId,
       sceneId: scene.id,
@@ -221,6 +242,7 @@ export class ProductShotsController {
       productId: product.id,
       productTitle: product.title,
       ...pl,
+      notesEn,
       seeds: seedsFor(pl.count),
     };
     return db.gpuJob.create({

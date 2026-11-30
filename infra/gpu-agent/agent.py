@@ -507,13 +507,16 @@ def product_in_scene(job):
         prog.set(stage="generating", done=n - 1)
         name = f"adelie_{jid}_{n}"
         run(["bash", PROTO / "rug_in_scene.sh", name, room, cut, quad, int(p.get("thicknessMm") or 5), seed],
-            env={"TURN": str(turn) if turn else "", "CROP": "1", "PROGRESS_FILE": str(prog.file)})
+            env={"TURN": str(turn) if turn else "", "CROP": "1", "PROGRESS_FILE": str(prog.file), "SIZE": size,
+                 "FRINGE": p.get("fringe") or "none", "FRINGE_CM": str(p.get("fringeCm") or 0),
+                 "NOTES": p.get("notesEn") or p.get("notes") or ""})
         img = COMFY_DIR / "output" / name / f"{name}_{seed}.png"
         if not img.exists():
             raise RuntimeError("rug_in_scene.sh: no frame")
         prog.set(stage="uploading")
         meta = {"seed": seed, "model": MODEL, "size": size, "turn": turn, "corners": p["corners"],
-                "thicknessMm": p.get("thicknessMm"), "recipe": "rug_in_scene.sh"}
+                "thicknessMm": p.get("thicknessMm"), "fringe": p.get("fringe"), "fringeCm": p.get("fringeCm"),
+                "notesEn": p.get("notesEn"), "recipe": "rug_in_scene.sh"}
         call(f"/gpu/jobs/{jid}/shots", data=img.read_bytes(), timeout=300,
              headers={"Content-Type": "image/png", "X-Number": str(n),
                       "X-Meta": base64.b64encode(json.dumps(meta).encode()).decode()})

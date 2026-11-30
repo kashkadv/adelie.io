@@ -2280,7 +2280,8 @@
       "sketchId": "Sketch not found",
       "photo": "Could not get the product photo",
       "size": "Size from 10 to 600 cm, thickness from 1 to 80 mm",
-      "corners": "Place the 4 corners so they make a quadrilateral"
+      "corners": "Place the 4 corners so they make a quadrilateral",
+      "fringe": "Fringe length from 1 to 30 cm"
     },
     "stages": {
       "mockup": "building the mock-up",
@@ -2355,6 +2356,17 @@
     "framesN": "{count, plural, one {# frame} other {# frames}}",
     "noShots": "No frames with products yet. Open a scene and press “Place a product”.",
     "download": "Download",
-    "shotSize": "{w}×{l} cm"
+    "shotSize": "{w}×{l} cm",
+    "placeFringe": "Fringe",
+    "fringes": {
+      "none": "None",
+      "short": "On the short ends",
+      "long": "On the long edges"
+    },
+    "placeFringeCm": "Fringe, cm",
+    "placeFringeHint": "Where this product has a fringe. The PC draws it only there and at that length; the other edges stay straight, as on the photo.",
+    "placeNotes": "Wishes",
+    "placeNotesHint": "Optional. Anything else about the product, in any language: “the fringe is white and thick”. Only the product, not the room.",
+    "placeNotesPlaceholder": "E.g. the fringe is white and thick"
   }
 }

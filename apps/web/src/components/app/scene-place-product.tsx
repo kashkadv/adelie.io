@@ -80,6 +80,9 @@ export function PlaceProduct({
   const [length, setLength] = useState('');
   const [thickness, setThickness] = useState('5');
   const [turn, setTurn] = useState(0);
+  const [fringe, setFringe] = useState<'none' | 'short' | 'long'>('none');
+  const [fringeCm, setFringeCm] = useState('5');
+  const [notes, setNotes] = useState('');
   const [count, setCount] = useState('1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +104,13 @@ export function PlaceProduct({
   const loadPhotos = async (id: string, pick?: Photo) => {
     const r = await api<{
       photos: Photo[];
-      last: { widthCm?: number; lengthCm?: number; thicknessMm?: number } | null;
+      last: {
+        widthCm?: number;
+        lengthCm?: number;
+        thicknessMm?: number;
+        fringe?: 'none' | 'short' | 'long' | null;
+        fringeCm?: number | null;
+      } | null;
     }>(`${base}/products/${id}/photos`).catch(() => null);
     if (!r) return;
     setPhotos(r.photos);
@@ -110,6 +119,8 @@ export function PlaceProduct({
       if (r.last.widthCm) setWidth(String(r.last.widthCm));
       if (r.last.lengthCm) setLength(String(r.last.lengthCm));
       if (r.last.thicknessMm) setThickness(String(r.last.thicknessMm));
+      if (r.last.fringe) setFringe(r.last.fringe);
+      if (r.last.fringeCm) setFringeCm(String(r.last.fringeCm));
     }
   };
 
@@ -221,6 +232,9 @@ export function PlaceProduct({
           thicknessMm: Number(thickness),
           corners,
           turn,
+          fringe,
+          fringeCm: fringe === 'none' ? 0 : Number(fringeCm),
+          notes: notes.trim(),
           count: Number(count),
         },
       });
@@ -234,9 +248,11 @@ export function PlaceProduct({
           ? t('errors.photo')
           : field === 'corners'
             ? t('errors.corners')
-            : field && /Cm|Mm$/.test(field)
-              ? t('errors.size')
-              : t('errors.failed'),
+            : field === 'fringeCm'
+              ? t('errors.fringe')
+              : field && /Cm|Mm$/.test(field)
+                ? t('errors.size')
+                : t('errors.failed'),
       );
       setBusy(false);
     }
@@ -405,6 +421,48 @@ export function PlaceProduct({
                 options={['1', '2', '4'].map((v) => ({ value: v, label: v }))}
               />
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-52">
+              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
+                {t('placeFringe')}
+                <InfoTip text={t('placeFringeHint')} />
+              </span>
+              <Select
+                ariaLabel={t('placeFringe')}
+                value={fringe}
+                onChange={(v) => setFringe(v as 'none' | 'short' | 'long')}
+                options={(['none', 'short', 'long'] as const).map((v) => ({
+                  value: v,
+                  label: t(`fringes.${v}`),
+                }))}
+              />
+            </div>
+            {fringe !== 'none' && (
+              <label className="block w-28">
+                <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('placeFringeCm')}</span>
+                <input
+                  className="field"
+                  inputMode="numeric"
+                  value={fringeCm}
+                  onChange={(e) => setFringeCm(digits(e.target.value).slice(0, 2))}
+                />
+              </label>
+            )}
+            <label className="block min-w-60 flex-1">
+              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
+                {t('placeNotes')}
+                <InfoTip text={t('placeNotesHint')} />
+              </span>
+              <input
+                className="field"
+                maxLength={300}
+                placeholder={t('placeNotesPlaceholder')}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </label>
           </div>
 
           {productId && (

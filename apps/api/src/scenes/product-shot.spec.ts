@@ -16,11 +16,28 @@ describe('parsePlacement', () => {
       thicknessMm: 4,
       corners,
       turn: 270,
+      fringe: 'short',
+      fringeCm: '6',
+      notes: ' бахрома біла ',
       count: 2,
     });
     expect(r).toEqual({
       ok: true,
-      placement: { widthCm: 150, lengthCm: 200, thicknessMm: 4, corners, turn: 270, count: 2 },
+      placement: {
+        widthCm: 150,
+        lengthCm: 200,
+        thicknessMm: 4,
+        corners,
+        turn: 270,
+        fringe: 'short',
+        fringeCm: 6,
+        notes: 'бахрома біла',
+        count: 2,
+      },
+    });
+    expect(parsePlacement({ widthCm: 150, lengthCm: 200, corners, fringe: 'all' })).toEqual({
+      ok: false,
+      error: 'fringe',
     });
   });
 

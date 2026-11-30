@@ -13,6 +13,9 @@
 #   CAST 0 - the room's light only brightens/darkens the rug, never tints it; DETAIL_SIG 8 - the pile up to 8 px from the photo,
 #   only the larger light/volume from the model; the top-down cut should be at least as large as the rug in the frame
 #   (rectify_place.py CANVAS=2400x3600).
+# Fringe (owner, 2026-11-30: the model drew a fringe all round a kilim that has it on 2 ends): FRINGE none|short|long,
+#   FRINGE_CM, SIZE "<W>x<L>" (cm, for the scale). The model may go beyond the outline only where the fringe is, by its
+#   length; the other edges keep the photo's outline. NOTES: the owner's wish in English, added to the prompt.
 set -e
 NAME=$1; ROOM=$2; CUT=$3; QUAD=$4; THICK=$5; SEED=${6:-904}; REF=$7
 CUI=~/ComfyUI; P="$(cd "$(dirname "$0")" && pwd)"; PY=$CUI/venv/bin/python
@@ -49,6 +52,45 @@ def H(src, dst):
     return np.linalg.svd(np.array(A))[2][-1].reshape(3, 3)
 Hi = H(dst, src); Hi /= Hi[2, 2]                                      # output -> source, as PIL wants
 w = c.transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BICUBIC); w.save(out_p)
+# where the fringe may be drawn: strips beyond the chosen ends, in the cut's own space, warped the same way
+fr = os.environ.get("FRINGE", "none"); fcm = float(os.environ.get("FRINGE_CM") or 0)
+z = np.zeros(a.shape, np.uint8)
+if fr in ("short", "long") and fcm > 0 and os.environ.get("SIZE"):
+    y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max(); bw, bh = x1 - x0 + 1, y1 - y0 + 1
+    short_cm = min(float(v) for v in os.environ["SIZE"].split("x")); k = int(round(fcm * min(bw, bh) / short_cm))
+    tb = (fr == "short") == (bw < bh)                                   # top and bottom edges, else left and right
+    if tb:
+        z[max(0, y0 - k):y0, x0:x1 + 1] = 255; z[y1 + 1:y1 + 1 + k, x0:x1 + 1] = 255
+    else:
+        z[y0:y1 + 1, max(0, x0 - k):x0] = 255; z[y0:y1 + 1, x1 + 1:x1 + 1 + k] = 255
+    # a sketch of the fringe for the model (tested 2026-11-30: from bare floor it drew none): bundles of strands in the
+    # rug's edge colour, ~1 cm apart, of slightly uneven length; the model turns them into real wool
+    from PIL import ImageDraw
+    rgb = np.asarray(c.convert("RGB")).astype(float); edge = a & ~__import__("scipy.ndimage", fromlist=["x"]).binary_erosion(a, iterations=max(3, k // 3))
+    col = np.median(rgb[edge & (rgb.mean(2) > np.percentile(rgb[edge].mean(1), 60))], 0)
+    ppc = k / fcm; rng = np.random.default_rng(7); fl = Image.new("RGBA", c.size, (0, 0, 0, 0)); d = ImageDraw.Draw(fl)
+    # thin wavy strands, ~0.5 cm apart, uneven length and tone, softened - a hint the model re-draws, not a drawing
+    # it keeps (first try: straight even sticks stayed sticks)
+    lw = max(2, int(round(0.22 * ppc))); step = max(2, int(round(0.5 * ppc)))
+    span = (x0, x1) if tb else (y0, y1)
+    for t in range(span[0] + step // 2, span[1], step):
+        for side in (0, 1):
+            L = k * rng.uniform(0.7, 1.0); sh = rng.uniform(0.82, 1.06); amp = rng.uniform(0.05, 0.25) * ppc
+            cc = tuple(int(min(255, v * sh)) for v in col) + (int(rng.uniform(170, 235)),)
+            ph = rng.uniform(0, 6.3); pts = []
+            for u in np.linspace(0, 1, 6):
+                off = t + amp * np.sin(ph + u * 4) * u                        # the strand bends more towards its tip
+                dist = u * L
+                if tb: pts.append((off, y0 - dist) if side == 0 else (off, y1 + dist))
+                else: pts.append((x0 - dist, off) if side == 0 else (x1 + dist, off))
+            d.line(pts, fill=cc, width=lw, joint="curve")
+    from PIL import ImageFilter
+    fl = fl.filter(ImageFilter.GaussianBlur(max(1, lw / 3)))
+    fl.transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BICUBIC).save(
+        os.path.join(os.path.dirname(out_p), "fringe_sketch.png"))
+    print("fringe zone: %s ends, %g cm = %d px" % (fr, fcm, k))
+Image.fromarray(z).transform(R.size, Image.PERSPECTIVE, tuple(Hi.flatten()[:8]), Image.BILINEAR).save(
+    os.path.join(os.path.dirname(out_p), "fringe_zone.png"))
 cc = c.crop(c.getbbox()); bg = Image.new("RGBA", cc.size, (255, 255, 255, 255)); bg.alpha_composite(cc)
 bg.convert("RGB").save(ref_p); print("rug on corners", dst.round().astype(int).tolist(), "canvas", R.size)
 EOF
@@ -57,29 +99,41 @@ if [ -n "$REF" ]; then $PY -I -c "from PIL import Image; Image.open('$REF').conv
 
 echo "== 3. on the floor"
 FIT=0 FILL=none CONTACT=0.12 CAST=${CAST:-0} ALPHA_OUT=$WK/alpha.png $PY -I "$P/place_on_placeholder.py" $WK/room_x2.png $WK/cut_scene.png $WK/placed.png | tail -1
+if [ -f $WK/fringe_sketch.png ]; then   # the fringe sketch on the floor, for the model only (not part of the rug's outline)
+  $PY -I -c "from PIL import Image; b=Image.open('$WK/placed.png').convert('RGBA'); b.alpha_composite(Image.open('$WK/fringe_sketch.png')); b.convert('RGB').save('$WK/placed_model.png')"
+else cp $WK/placed.png $WK/placed_model.png; fi
 $PY -I - "$WK" "$CUI/input" "$NAME" "$GEN" <<'EOF'
 import sys, numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 wk, inp, name, gen = sys.argv[1:5]; G = tuple(int(v) for v in gen.split("x"))
 A = Image.open(wk + "/alpha.png"); a = np.asarray(A.resize(G)) > 128
-yy, xx = np.mgrid[-14:15, -14:15]; S = (yy ** 2 + xx ** 2 <= 196) & (yy >= -1)   # not below the near edge: no thick side
-m = ndi.binary_dilation(a, structure=S[::-1, ::-1])
+# a thin band round the outline (soft wool edge), never below the near edge (no thick side), plus the fringe strips
+yy, xx = np.mgrid[-4:5, -4:5]; S = (yy ** 2 + xx ** 2 <= 16) & (yy >= -1)
+z = np.asarray(Image.open(wk + "/fringe_zone.png").convert("L").resize(G)) > 64
+m = ndi.binary_dilation(a, structure=S[::-1, ::-1]) | ndi.binary_dilation(z, iterations=2)
 Image.fromarray((m * 255).astype(np.uint8)).convert("RGB").save(f"{inp}/{name}_mask.png")
-Image.open(wk + "/placed.png").resize(G, Image.LANCZOS).save(f"{inp}/{name}_placed.png")
+Image.open(wk + "/placed_model.png").resize(G, Image.LANCZOS).save(f"{inp}/{name}_placed.png")
 c = Image.new("RGBA", A.size, (0, 0, 0, 0)); c.putalpha(A); c.save(wk + "/alpha_rgba.png")
 EOF
 if [ -n "$PREVIEW" ]; then echo "preview: $WK/placed.png"; exit 0; fi   # check the corners before the model runs
 
 echo "== 4. re-render the rug ($GEN)"
 sed "s/{THICK}/$THICK/" "$P/recipes/prompt_rug_rerender_scene_v1.txt" > $WK/p_rr.txt
+case "${FRINGE:-none}" in
+  short) FR="Only its two short ends have a soft natural wool fringe about ${FRINGE_CM} cm long lying loosely on the floor; its two long edges are straight and neat with no fringe." ;;
+  long)  FR="Only its two long edges have a soft natural wool fringe about ${FRINGE_CM} cm long lying loosely on the floor; its two short ends are straight and neat with no fringe." ;;
+  *)     FR="The rug has no fringe at all: every edge is straight and neat exactly as in image 2." ;;
+esac
+sed -i "s|Nothing lies on the rug|$FR Nothing lies on the rug|" $WK/p_rr.txt
+if [ -n "$NOTES" ]; then printf ' %s' "$NOTES" >> $WK/p_rr.txt; fi
 MASK=${NAME}_mask.png START=4 STEPS=16 $PY -I "$P/wf_flux3.py" $WK/rug.json $SEED $WK/p_rr.txt $GEN $NAME/rug ${NAME}_placed.png $REFS >/dev/null
 $PY -I "$P/comfy_run.py" $WK/rug.json | tail -1
 free; $PY -I "$P/scene_up2x.py" $CUI/output/$NAME/rug_00001_.png $WK/rug_x2.png | tail -1
 $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image.open('$WK/placed.png').size, Image.LANCZOS).save('$WK/rug_x2.png')"   # the scene's own size
 
 echo "== 5. finish"
-GMIN=0.85 EDGE_DOWN=2 FAR=B $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
-ORIG=$WK/cut_scene.png DETAIL_SIG=${DETAIL_SIG:-8} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+GMIN=0.85 EDGE=4 EDGE_DOWN=2 FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
+EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png DETAIL_SIG=${DETAIL_SIG:-8} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
 mkdir -p $WK/raw; mv $CUI/output/$NAME/*_0000*.png $WK/raw/ 2>/dev/null || true
 echo "done: $OUTD/${NAME}_${SEED}.png"

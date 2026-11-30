@@ -3,6 +3,9 @@
  * becomes a PC job.
  */
 export const TURNS = [0, 90, 180, 270] as const;
+/** Where the product has a fringe (drawn by the model only there): none, its two short ends, its two long edges. */
+export const FRINGES = ['none', 'short', 'long'] as const;
+export type Fringe = (typeof FRINGES)[number];
 export type Turn = (typeof TURNS)[number];
 
 export interface Placement {
@@ -12,6 +15,11 @@ export interface Placement {
   /** The product's 4 corners on the floor, as shares of the frame: far-left, far-right, near-right, near-left. */
   corners: [number, number][];
   turn: Turn;
+  fringe: Fringe;
+  /** The fringe's length, cm (when there is one). */
+  fringeCm: number;
+  /** The owner's wish for this frame, in any language ("the fringe is white and long"). */
+  notes: string;
   count: number;
 }
 
@@ -51,9 +59,25 @@ export function parsePlacement(
   if (!(TURNS as readonly number[]).includes(turn)) return { ok: false, error: 'turn' };
   const count = num(b?.['count'] ?? 1);
   if (![1, 2, 3, 4].includes(count)) return { ok: false, error: 'count' };
+  const fringe = (b?.['fringe'] ?? 'none') as Fringe;
+  if (!FRINGES.includes(fringe)) return { ok: false, error: 'fringe' };
+  const fringeCm = fringe === 'none' ? 0 : Math.round(num(b?.['fringeCm'] ?? 5));
+  if (fringe !== 'none' && !(fringeCm >= 1 && fringeCm <= 30))
+    return { ok: false, error: 'fringeCm' };
+  const notes = typeof b?.['notes'] === 'string' ? b['notes'].trim().slice(0, 300) : '';
   return {
     ok: true,
-    placement: { widthCm, lengthCm, thicknessMm, corners, turn: turn as Turn, count },
+    placement: {
+      widthCm,
+      lengthCm,
+      thicknessMm,
+      corners,
+      turn: turn as Turn,
+      fringe,
+      fringeCm,
+      notes,
+      count,
+    },
   };
 }
 

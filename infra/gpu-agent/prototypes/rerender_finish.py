@@ -19,6 +19,10 @@ a = np.asarray(Image.open(cut_p).convert("RGBA").split()[3].resize((W, H))) > 12
 ED = int(os.environ.get("EDGE_DOWN", EDGE))
 yy, xx = np.mgrid[-EDGE:EDGE + 1, -EDGE:EDGE + 1]; S = (yy ** 2 + xx ** 2 <= EDGE ** 2) & (yy >= -ED)   # reaches up to ED px down
 grown = ndi.binary_dilation(a, structure=S[::-1, ::-1])
+if os.environ.get("ZONE"):      # where the model may draw beyond the outline anyway: the fringe strips (rug_in_scene.sh)
+    z = np.asarray(Image.open(os.environ["ZONE"]).convert("L").resize((W, H))) > 64
+    grown |= ndi.binary_dilation(z, iterations=3)
+    a = a | z                    # the floor band reaches round the fringe too
 rug = ndi.gaussian_filter(grown.astype(float), 3 if ED >= EDGE else 1.2)[..., None]       # model's rug + its edge
 band = ndi.gaussian_filter(ndi.binary_dilation(a, iterations=EDGE + BAND).astype(float), BAND / 4)[..., None]
 lum = lambda X: ndi.gaussian_filter(X.mean(2), SIG)
