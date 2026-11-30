@@ -6,7 +6,7 @@ stuck on - whiter, more contrasty and sharper than the soft room, evenly lit whe
      added equally to all channels, so the hue stays;
   3. grain: the room's fine noise (measured on its flat areas) added to the product, no blur - the pile stays sharp.
 Usage: scene_match.py frame.png room.png outline_alpha.png out.png
-env: EXPOSE 1 (REF_PCT 50, REF_K 1.0, EXPOSE_MIN 0.6, EXPOSE_MAX 1.05), LIGHT_K 0.5, LIGHT_SIG 0.12, SHADE_MIN 0.75, SHADE_MAX 1.12 (share of the frame's short side), LEVELS 1, GRAIN 1"""
+env: SHADE 1 (SHADE_DIM 0.12, SHADE_SOFT 0.12), EXPOSE 1 (REF_PCT 50, REF_K 1.0, EXPOSE_MIN 0.6, EXPOSE_MAX 1.05), LIGHT_K 0.5, LIGHT_SIG 0.12, SHADE_MIN 0.75, SHADE_MAX 1.12 (share of the frame's short side), LEVELS 1, GRAIN 1"""
 import os, sys
 import numpy as np
 from PIL import Image
@@ -29,7 +29,20 @@ shade = np.clip((fill / mid) ** e("LIGHT_K", 0.5), e("SHADE_MIN", 0.75), e("SHAD
 Y = X * np.where(a[..., None], shade[..., None], 1.0)
 print("floor light under the product: %.2f..%.2f of its middle" % (shade[a].min(), shade[a].max()))
 
-# 1b. exposure (owner, 2026-11-30: "brighter than it should be"): the product's light base no brighter than the room's own
+# 1b. where direct light falls (owner, 2026-11-30): the empty room shows the floor under the product - where it is clearly
+# brighter than the room's floor in general (a sun patch, a stripe of window light) the product stays as bright and crisp
+# as it is; the exposure, dimming and softening below act by the share of it in the shade.
+lower = np.zeros_like(a); lower[int(H * 0.55):] = True
+base_floor = np.median(L[lower & ~ndi.binary_dilation(a, iterations=30)])
+under = ndi.gaussian_filter(L, 0.01 * min(W, H))
+lit = np.clip((under / max(1.0, base_floor) - 1.15) / 0.35, 0, 1) if e("SHADE", 1) else np.zeros_like(L)
+lit = ndi.gaussian_filter(lit, 0.02 * min(W, H))
+# one share for the whole product: a per-pixel split put a hard grey corner where a sun patch ended (2026-11-30); the light's
+# change across the product comes from step 1
+shade_w = (1 - float(lit[a].mean())) * a
+print("direct light on the product: %.0f%% of it (floor %.0f)" % (100 * lit[a].mean(), base_floor))
+
+# 1c. exposure (owner, 2026-11-30: "brighter than it should be"): the product's light base no brighter than the room's own
 # light fabrics in the same light - the brightest low-saturation things in the lower part of the frame (sofa, throw, vase),
 # not the window or the fire. Equal on all channels: the hue stays.
 if e("EXPOSE", 1):
@@ -42,8 +55,16 @@ if e("EXPOSE", 1):
     if refm.sum() > 2000 and base.sum() > 500:
         ref = np.percentile(L[refm], e("REF_PCT", 50)); cur = np.median(Ly[base])
         k = float(np.clip(ref * e("REF_K", 1.0) / cur, e("EXPOSE_MIN", 0.6), e("EXPOSE_MAX", 1.05)))
-        Y = np.where(a[..., None], Y * k, Y)
+        Y = Y * (1 + (k - 1) * shade_w)[..., None]
         print("exposure: room's light fabrics %.0f, product base %.0f -> x%.2f" % (ref, cur, k))
+
+# 1d. in the shade: a little darker than the fabrics on the furniture (SHADE_DIM) and as soft as the room (SHADE_SOFT: less
+# contrast round the product's own middle, equal on all channels - the hues stay)
+if e("SHADE", 1):
+    dim = 1 - e("SHADE_DIM", 0.12) * shade_w
+    soften = e("SHADE_SOFT", 0.12) * shade_w
+    m = np.median(Y[a].mean(1))
+    Y = (m + (Y - m) * (1 - soften[..., None])) * dim[..., None]
 
 # 2. the room's black and white levels (luminance, equal on all channels)
 if e("LEVELS", 1):
