@@ -121,7 +121,9 @@ REFS="${NAME}_ref.png"
 if [ -n "$REF" ]; then $PY -I -c "from PIL import Image; Image.open('$REF').convert('RGB').save('$CUI/input/${NAME}_tex.png')"; REFS="$REFS ${NAME}_tex.png"; fi
 
 echo "== 3. on the floor"
-FIT=0 FILL=none CONTACT=0.12 CAST=${CAST:-0} ALPHA_OUT=$WK/alpha.png $PY -I "$P/place_on_placeholder.py" $WK/room_x2.png $WK/cut_scene.png $WK/placed.png | tail -1
+# GMIN=GMAX=1: no light from the floor under the product here - it carried the concrete's blotches and reflections onto
+# the rug (2026-11-30: the photo's cream varies 6%, the placed rug's 80%); the room's light comes from scene_match.py
+FIT=0 FILL=none CONTACT=0.12 CAST=${CAST:-0} GMIN=1 GMAX=1 ALPHA_OUT=$WK/alpha.png $PY -I "$P/place_on_placeholder.py" $WK/room_x2.png $WK/cut_scene.png $WK/placed.png | tail -1
 if [ -f $WK/fringe_sketch.png ]; then   # the fringe sketch on the floor, for the model only (not part of the rug's outline)
   $PY -I -c "from PIL import Image; b=Image.open('$WK/placed.png').convert('RGBA'); b.alpha_composite(Image.open('$WK/fringe_sketch.png')); b.convert('RGB').save('$WK/placed_model.png')"
 else cp $WK/placed.png $WK/placed_model.png; fi
