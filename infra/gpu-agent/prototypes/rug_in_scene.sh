@@ -199,7 +199,10 @@ case "${FRINGE:-none}" in
 esac
 sed -i "s|Nothing lies on the rug|$FR Nothing lies on the rug|" $WK/p_rr.txt
 if [ -n "$NOTES" ]; then printf ' %s' "$NOTES" >> $WK/p_rr.txt; fi
-MASK=${NAME}_mask.png START=4 STEPS=16 $PY -I "$P/wf_flux3.py" $WK/rug.json $SEED $WK/p_rr.txt $GEN $NAME/rug ${NAME}_placed.png $REFS >/dev/null
+# a thick product (8 mm and more): the model gets more freedom (2 of 16 steps skipped, not 4) - but only its edges are
+# used (step 5); its surface relief is not (owner, 2026-11-30: the stripes of a tiger shag turned into carved ridges)
+THICKP=$([ "${THICK:-5}" -ge 8 ] && echo 1 || echo 0)
+MASK=${NAME}_mask.png START=${RR_START:-$([ $THICKP = 1 ] && echo 2 || echo 4)} STEPS=16 $PY -I "$P/wf_flux3.py" $WK/rug.json $SEED $WK/p_rr.txt $GEN $NAME/rug ${NAME}_placed.png $REFS >/dev/null
 $PY -I "$P/comfy_run.py" $WK/rug.json | tail -1
 free; $PY -I "$P/scene_up2x.py" $CUI/output/$NAME/rug_00001_.png $WK/rug_x2.png | tail -1
 $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image.open('$WK/placed.png').size, Image.LANCZOS).save('$WK/rug_x2.png')"   # the scene's own size
@@ -208,6 +211,12 @@ echo "== 5. finish"
 read ED EG < <(cat $WK/edge.txt 2>/dev/null || echo "2 8") || true
 GMIN=0.85 EDGE=$(( EG / 2 > 4 ? EG / 2 : 4 )) EDGE_DOWN=$ED FAR=B ZONE=$WK/fringe_zone.png $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
 EDGE_IN=${EDGE_IN:-2} ORIG=$WK/cut_scene.png FINE_SIG=${FINE_SIG:-} LIGHT_SIG=${LIGHT_SIG:-120} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+# A thick product's edges from the model (owner: "volume means the edges"): a band along the outline - about 1.5x the
+# thickness inside, out to the pile's reach outside and the side below the near edge - comes from the model's frame
+# (fluffy tufts over the edge, the pile's thickness); the surface inside stays as above, true to the photo
+if [ $THICKP = 1 ] && [ "${EDGE_BAND:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ]; then
+  $PY -I "$P/edge_band.py" $OUTD/${NAME}_${SEED}.png $WK/finished.png $WK/alpha.png $WK/edge.txt
+fi
 # the room's light, levels and grain on the product, never its hue (owner, 2026-11-30: "looks stuck on"); the frame must
 # not be cropped for it (the room and the outline line up only at CROP=1, as the agent runs it)
 if [ "${SCENE_MATCH:-1}" = "1" ] && [ "${CROP:-0.88}" = "1" ]; then
