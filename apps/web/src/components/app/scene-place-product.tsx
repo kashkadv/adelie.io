@@ -1,0 +1,498 @@
+'use client';
+
+import { ImagePlus, RotateCcw, Undo2, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { api, ApiError } from '@/lib/api';
+import { apiUrl } from '@/lib/auth-client';
+import { InfoTip } from '../ui/info-tip';
+import { Select } from '../ui/select';
+
+type P = [number, number];
+type Photo = { url: string } | { assetId: string };
+
+/** Where a new product lies: in front of the camera, in the lower middle of the frame (shares of the frame). */
+const START: P[] = [
+  [0.36, 0.66],
+  [0.64, 0.66],
+  [0.72, 0.86],
+  [0.28, 0.86],
+];
+
+/** The homography taking 4 source points to 4 target points (Gaussian elimination on the 8x8 system). */
+function homography(src: P[], dst: P[]): number[] | null {
+  const A: number[][] = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i]!;
+    const [u, v] = dst[i]!;
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  }
+  for (let c = 0; c < 8; c++) {
+    let best = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r]![c]!) > Math.abs(A[best]![c]!)) best = r;
+    if (Math.abs(A[best]![c]!) < 1e-12) return null;
+    [A[c], A[best]] = [A[best]!, A[c]!];
+    for (let r = 0; r < 8; r++) {
+      if (r === c) continue;
+      const f = A[r]![c]! / A[c]![c]!;
+      for (let k = c; k < 9; k++) A[r]![k]! -= f * A[c]![k]!;
+    }
+  }
+  return A.map((row, i) => row[8]! / row[i]!);
+}
+
+const photoKey = (p: Photo) => ('url' in p ? p.url : p.assetId);
+
+/**
+ * "Place a product" (ADR-0043): a catalogue product onto the floor of a library scene. The owner picks the product and
+ * one of its photos, types its real size and drags its 4 corners on the floor (the photo follows in perspective, turned
+ * as asked); the PC cuts the product out, places it at its real size and re-lights it with the room's light.
+ */
+export function PlaceProduct({
+  base,
+  sceneId,
+  src,
+  title,
+  onClose,
+  onQueued,
+}: {
+  base: string;
+  sceneId: string;
+  src: string;
+  title: string;
+  onClose: () => void;
+  onQueued: () => void;
+}) {
+  const t = useTranslations('Scenes');
+  const stage = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  const [corners, setCorners] = useState<P[]>(START);
+  const [drag, setDrag] = useState<{ i: number; from: P; start: P[] } | null>(null);
+  const [catalogue, setCatalogue] = useState<{ id: string; title: string; channel: string }[]>([]);
+  const [productId, setProductId] = useState('');
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [photoSize, setPhotoSize] = useState<{ w: number; h: number } | null>(null);
+  const [width, setWidth] = useState('');
+  const [length, setLength] = useState('');
+  const [thickness, setThickness] = useState('5');
+  const [turn, setTurn] = useState(0);
+  const [count, setCount] = useState('1');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ products: { id: string; title: string; channel: string }[] }>(
+      `${base}/links/products`,
+    ).then(
+      (r) => !cancelled && setCatalogue(r.products),
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [base]);
+
+  /** The product's photos (newest own upload first) and the size it was placed at last time. */
+  const loadPhotos = async (id: string, pick?: Photo) => {
+    const r = await api<{
+      photos: Photo[];
+      last: { widthCm?: number; lengthCm?: number; thicknessMm?: number } | null;
+    }>(`${base}/products/${id}/photos`).catch(() => null);
+    if (!r) return;
+    setPhotos(r.photos);
+    setPhoto(pick ?? r.photos[0] ?? null);
+    if (!pick && r.last) {
+      if (r.last.widthCm) setWidth(String(r.last.widthCm));
+      if (r.last.lengthCm) setLength(String(r.last.lengthCm));
+      if (r.last.thicknessMm) setThickness(String(r.last.thicknessMm));
+    }
+  };
+
+  // the stage's size on screen: the handles and the photo overlay are placed in its pixels
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose, busy]);
+
+  const photoSrc = (p: Photo) => ('url' in p ? p.url : `${apiUrl}${base}/assets/${p.assetId}`);
+
+  // The photo in perspective on the 4 corners: its top edge is the far edge; each turn moves its corners one place on
+  // (as the PC turns it: counter-clockwise).
+  const transform = useMemo(() => {
+    if (!box || !photoSize) return null;
+    const k = turn / 90;
+    const src: P[] = [
+      [0, 0],
+      [photoSize.w, 0],
+      [photoSize.w, photoSize.h],
+      [0, photoSize.h],
+    ];
+    const dst = src.map((_, i) => {
+      const [x, y] = corners[(i + 3 * k) % 4]!;
+      return [x * box.w, y * box.h] as P;
+    });
+    const h = homography(src, dst);
+    if (!h) return null;
+    const [a, b, c, d, e, f, g, i] = h as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    return `matrix3d(${a},${d},0,${g},${b},${e},0,${i},0,0,1,0,${c},${f},0,1)`;
+  }, [box, photoSize, corners, turn]);
+
+  /** The pointer as shares of the stage (the element marked data-stage around the target). */
+  const at = (e: PointerEvent<Element>): P => {
+    const el = e.currentTarget.closest('[data-stage]') ?? e.currentTarget;
+    const r = el.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+  };
+  const clamp = (v: number) => Math.min(1.1, Math.max(-0.1, v));
+  /** data-i = 0..3: one corner; 4: the whole product. The stage follows the pointer from here on. */
+  const grab = (e: PointerEvent<Element>) => {
+    if (busy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = Number((e.currentTarget as HTMLElement | SVGElement).dataset['i']);
+    e.currentTarget.closest('[data-stage]')?.setPointerCapture(e.pointerId);
+    setDrag({ i, from: at(e), start: corners });
+  };
+  const move = (e: PointerEvent<Element>) => {
+    if (!drag) return;
+    const [x, y] = at(e);
+    const dx = x - drag.from[0];
+    const dy = y - drag.from[1];
+    setCorners(
+      drag.start.map(([cx, cy], j) =>
+        drag.i === 4 || drag.i === j ? [clamp(cx + dx), clamp(cy + dy)] : [cx, cy],
+      ),
+    );
+  };
+
+  async function upload(f: File) {
+    if (!productId) return;
+    setError(null);
+    const res = await fetch(`${apiUrl}${base}/products/${productId}/photos`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': f.type },
+      body: f,
+    }).catch(() => null);
+    if (!res?.ok) {
+      setError(t('errors.photo'));
+      return;
+    }
+    const { assetId } = (await res.json()) as { assetId: string };
+    await loadPhotos(productId, { assetId });
+  }
+
+  const ready = !!productId && !!photo && !!width && !!length;
+  async function submit() {
+    if (busy || !ready || !photo) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`${base}/scenes/${sceneId}/place-product`, {
+        method: 'POST',
+        json: {
+          productId,
+          photo,
+          widthCm: Number(width),
+          lengthCm: Number(length),
+          thicknessMm: Number(thickness),
+          corners,
+          turn,
+          count: Number(count),
+        },
+      });
+      onQueued();
+    } catch (e) {
+      const errors = ((e instanceof ApiError ? e.body : null) as { errors?: object } | null)
+        ?.errors;
+      const field = errors ? Object.keys(errors)[0] : '';
+      setError(
+        field === 'photo'
+          ? t('errors.photo')
+          : field === 'corners'
+            ? t('errors.corners')
+            : field && /Cm|Mm$/.test(field)
+              ? t('errors.size')
+              : t('errors.failed'),
+      );
+      setBusy(false);
+    }
+  }
+
+  const digits = (v: string) => v.replace(/[^\d]/g, '').slice(0, 3);
+  const poly = corners.map(([x, y]) => `${x},${y}`).join(' ');
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('placeTitle', { scene: title })}
+      className="fixed inset-0 z-[90] flex flex-col bg-black/85 backdrop-blur-sm"
+    >
+      <div className="flex items-center gap-3 px-4 py-3 text-white">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{t('placeTitle', { scene: title })}</p>
+          <p className="truncate text-xs text-white/70">{t('placeLead')}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          aria-label={t('close')}
+          className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"
+        >
+          <X size={20} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="flex min-h-0 flex-1 items-center justify-center px-4">
+        <div
+          ref={stage}
+          data-stage
+          className="relative touch-none overflow-hidden select-none"
+          onPointerMove={move}
+          onPointerUp={() => setDrag(null)}
+          onPointerCancel={() => setDrag(null)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- served by the API with the session cookie */}
+          <img
+            src={src}
+            alt={title}
+            draggable={false}
+            className="block h-auto max-h-[calc(100dvh-19rem)] w-auto max-w-full"
+          />
+          {photo && (
+            // eslint-disable-next-line @next/next/no-img-element -- the product's own photo (its shop's CDN or the API)
+            <img
+              key={photoKey(photo)}
+              src={photoSrc(photo)}
+              alt=""
+              draggable={false}
+              onLoad={(e) =>
+                setPhotoSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
+              }
+              className="pointer-events-none absolute top-0 left-0 max-w-none origin-top-left opacity-80"
+              style={
+                transform && photoSize
+                  ? { width: photoSize.w, height: photoSize.h, transform }
+                  : { visibility: 'hidden' }
+              }
+            />
+          )}
+          <svg
+            viewBox="0 0 1 1"
+            preserveAspectRatio="none"
+            className="absolute inset-0 h-full w-full overflow-visible"
+          >
+            <polygon
+              points={poly}
+              data-i={4}
+              onPointerDown={grab}
+              className="cursor-move"
+              fill="transparent"
+              stroke="white"
+              strokeWidth={1.5}
+              strokeDasharray="6 4"
+              vectorEffect="non-scaling-stroke"
+            />
+            {/* the far edge, so the owner sees which side is the photo's top */}
+            <line
+              x1={corners[0]![0]}
+              y1={corners[0]![1]}
+              x2={corners[1]![0]}
+              y2={corners[1]![1]}
+              stroke="var(--mask)"
+              strokeWidth={3}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          </svg>
+          {corners.map(([x, y], i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`${i + 1}`}
+              data-i={i}
+              onPointerDown={grab}
+              className="absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-black/50 shadow-md active:cursor-grabbing"
+              style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="px-4 py-4">
+        <div className="glass glass-strong mx-auto grid max-w-4xl gap-3 rounded-[28px] p-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-60 flex-[2_1_16rem]">
+              <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('placeProduct')}</span>
+              <Select
+                ariaLabel={t('placeProduct')}
+                value={productId}
+                onChange={(id) => {
+                  setProductId(id);
+                  setPhotos([]);
+                  setPhoto(null);
+                  setPhotoSize(null);
+                  void loadPhotos(id);
+                }}
+                placeholder={t('placeProduct')}
+                searchable
+                searchPlaceholder={t('placeProductSearch')}
+                emptyText={t('placeNone')}
+                options={catalogue.map((c) => ({ value: c.id, label: c.title, hint: c.channel }))}
+              />
+            </div>
+            <label className="block w-28">
+              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
+                {t('placeWidth')}
+                <InfoTip text={t('placeSizeHint')} />
+              </span>
+              <input
+                className="field"
+                inputMode="numeric"
+                value={width}
+                onChange={(e) => setWidth(digits(e.target.value))}
+              />
+            </label>
+            <label className="block w-28">
+              <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('placeLength')}</span>
+              <input
+                className="field"
+                inputMode="numeric"
+                value={length}
+                onChange={(e) => setLength(digits(e.target.value))}
+              />
+            </label>
+            <label className="block w-28">
+              <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('placeThickness')}</span>
+              <input
+                className="field"
+                inputMode="numeric"
+                value={thickness}
+                onChange={(e) => setThickness(digits(e.target.value))}
+              />
+            </label>
+            <div className="w-24">
+              <span className="mb-1.5 flex px-3.5 text-sm text-muted">{t('refineCount')}</span>
+              <Select
+                ariaLabel={t('refineCount')}
+                value={count}
+                onChange={setCount}
+                options={['1', '2', '4'].map((v) => ({ value: v, label: v }))}
+              />
+            </div>
+          </div>
+
+          {productId && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="flex items-center gap-1.5 px-3.5 text-sm text-muted">
+                {t('placePhoto')}
+                <InfoTip text={t('placePhotoHint')} />
+              </span>
+              {photos.map((p) => (
+                <button
+                  key={photoKey(p)}
+                  type="button"
+                  onClick={() => {
+                    setPhoto(p);
+                    setPhotoSize(null);
+                  }}
+                  aria-pressed={!!photo && photoKey(photo) === photoKey(p)}
+                  className={`h-14 w-14 overflow-hidden rounded-xl border-2 ${
+                    photo && photoKey(photo) === photoKey(p)
+                      ? 'border-accent'
+                      : 'border-transparent'
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- the product's own photo */}
+                  <img src={photoSrc(p)} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+              {photos.length === 0 && (
+                <span className="text-xs text-muted">{t('placeNoPhotos')}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => file.current?.click()}
+                className="flex h-14 items-center gap-1.5 rounded-xl border border-dashed border-line px-3 text-sm text-muted hover:text-foreground"
+              >
+                <ImagePlus size={16} aria-hidden="true" />
+                {t('placeUpload')}
+              </button>
+              <input
+                ref={file}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void upload(f);
+                }}
+              />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTurn((v) => (v + 90) % 360)}
+              className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-foreground"
+            >
+              <RotateCcw size={15} aria-hidden="true" />
+              {t('placeTurn')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCorners(START)}
+              className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-foreground"
+            >
+              <Undo2 size={15} aria-hidden="true" />
+              {t('placeReset')}
+            </button>
+            <span className="flex-1" />
+            {!ready && <span className="text-xs text-muted">{t('placeChoose')}</span>}
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={busy || !ready}
+              className="btn-primary w-auto px-5"
+            >
+              {t('placeSubmit')}
+            </button>
+          </div>
+          {error && (
+            <p role="alert" className="px-3.5 text-xs text-rose-600 dark:text-rose-400">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

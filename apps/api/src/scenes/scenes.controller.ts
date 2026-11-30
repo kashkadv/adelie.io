@@ -255,7 +255,7 @@ export class ScenesController {
     await this.cleanUp(projectId);
     const loc = await this.location(ctx, projectId, id);
     const db = this.prisma.client;
-    const [scenes, jobs, rules, sketches] = await Promise.all([
+    const [scenes, jobs, rules, sketches, shots] = await Promise.all([
       db.scene.findMany({
         where: { locationId: id, status: { not: 'rejected' } },
         orderBy: [{ createdAt: 'desc' }, { number: 'asc' }],
@@ -294,11 +294,29 @@ export class ScenesController {
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
         select: SKETCH_SELECT,
       }),
+      // "Product in a scene" (ADR-0043): the frames with products, newest first
+      db.productShot.findMany({
+        where: { locationId: id, projectId },
+        orderBy: [{ createdAt: 'desc' }, { number: 'asc' }],
+        take: 500,
+        select: {
+          id: true,
+          sceneId: true,
+          productId: true,
+          title: true,
+          number: true,
+          params: true,
+          assetId: true,
+          jobId: true,
+          createdAt: true,
+        },
+      }),
     ]);
     return {
       location: loc,
       scenes,
       sketches,
+      shots,
       jobs: jobs.map((j) => {
         // the prompt stays on the server side of the page: long, and only for the recipe
         const { prompt: _p, ...params } = j.params as Record<string, unknown>;

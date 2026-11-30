@@ -46,6 +46,19 @@ describe('feed parsing', () => {
     expect(mapFeedItem({ id: '1', title: 'T' })?.category).toBeUndefined();
     expect(c).toBeNull();
   });
+
+  it('keeps every photo of an item: the main one, then each additional one', () => {
+    const [item] = parseFeed(
+      '<item><g:id>1</g:id><g:title>T</g:title><g:image_link>https://a/1.jpg</g:image_link>' +
+        '<g:additional_image_link>https://a/2.jpg</g:additional_image_link>' +
+        '<g:additional_image_link>https://a/3.jpg</g:additional_image_link></item>',
+    );
+    expect(mapFeedItem(item!)?.imageUrls).toEqual([
+      'https://a/1.jpg',
+      'https://a/2.jpg',
+      'https://a/3.jpg',
+    ]);
+  });
 });
 
 describe('what a feed address may point to', () => {

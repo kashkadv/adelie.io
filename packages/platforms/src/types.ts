@@ -104,6 +104,8 @@ export interface ProductData {
   title: string;
   url?: string;
   imageUrl?: string;
+  /** Every photo at full size, in the platform's order (ADR-0043). */
+  imageUrls?: string[];
   state: string;
   price: Money | null;
   quantity: number | null;

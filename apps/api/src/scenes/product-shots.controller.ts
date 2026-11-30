@@ -1,0 +1,262 @@
+import { unlink } from 'node:fs/promises';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { Prisma } from '@adelie/db';
+import { assetFile, MIME_EXT, readBinary, saveAsset } from '../assets/storage.js';
+import { CONNECT_ROLES } from '../social/connect.service.js';
+import { PrismaService } from '../prisma.service.js';
+import { visibleProjectsWhere } from '../workspaces/project-visibility.js';
+import {
+  WorkspaceAccessGuard,
+  WorkspaceRoles,
+  type WorkspaceRequestContext,
+} from '../workspaces/workspace-access.guard.js';
+import { parsePlacement, productPhotos } from './product-shot.js';
+import { seedsFor } from './scenes.js';
+
+type Ctx = { workspace: WorkspaceRequestContext };
+
+const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
+
+const isId = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+/**
+ * "Product in a scene" (ADR-0043): the owner puts a catalogue product on the floor of a library scene - the product's
+ * photo, its real size and the 4 corners it lies on; the owner's PC places it (`product_in_scene`) and the frames come
+ * back as product shots of the scene's location.
+ */
+@Controller('workspaces/:workspaceId/projects/:projectId')
+@UseGuards(WorkspaceAccessGuard)
+export class ProductShotsController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private async project(ctx: WorkspaceRequestContext, projectId: string) {
+    const project = await this.prisma.client.project.findFirst({
+      where: { id: projectId, ...visibleProjectsWhere(ctx) },
+      select: { id: true },
+    });
+    if (!project) throw new NotFoundException();
+  }
+
+  private async product(ctx: WorkspaceRequestContext, projectId: string, id: string) {
+    const product = await this.prisma.client.shopProduct.findFirst({
+      where: { id, projectId, workspaceId: ctx.workspaceId },
+      select: { id: true, title: true, imageUrl: true, imageUrls: true },
+    });
+    if (!product) throw new NotFoundException();
+    return product;
+  }
+
+  /** The product's photos (its own and the owner's uploads) and the size it was placed at last time. */
+  @Get('products/:id/photos')
+  async photos(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: Ctx,
+  ) {
+    const ctx = request.workspace;
+    await this.project(ctx, projectId);
+    const product = await this.product(ctx, projectId, id);
+    const db = this.prisma.client;
+    const [uploads, last] = await Promise.all([
+      db.asset.findMany({
+        where: {
+          projectId,
+          role: 'product_photo',
+          origin: 'upload',
+          recipe: { path: ['productId'], equals: id },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        select: { id: true },
+      }),
+      db.productShot.findFirst({
+        where: { projectId, productId: id },
+        orderBy: { createdAt: 'desc' },
+        select: { params: true },
+      }),
+    ]);
+    const p = (last?.params ?? null) as Record<string, unknown> | null;
+    return {
+      product: { id: product.id, title: product.title },
+      photos: [
+        ...uploads.map((a) => ({ assetId: a.id })),
+        ...productPhotos(product).map((url) => ({ url })),
+      ],
+      last: p
+        ? { widthCm: p['widthCm'], lengthCm: p['lengthCm'], thicknessMm: p['thicknessMm'] }
+        : null,
+    };
+  }
+
+  /** The owner's own photo of the product (the body: PNG, JPEG or WebP). */
+  @Post('products/:id/photos')
+  @WorkspaceRoles(...CONNECT_ROLES)
+  async upload(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: Ctx & Request,
+  ) {
+    const ctx = request.workspace;
+    await this.project(ctx, projectId);
+    await this.product(ctx, projectId, id);
+    const mime = String(request.headers['content-type'] ?? '')
+      .split(';')[0]!
+      .trim();
+    if (!MIME_EXT[mime]) throw new BadRequestException({ errors: { photo: 'type' } });
+    const data = await readBinary(request, MAX_PHOTO_BYTES);
+    if (!data?.length) throw new BadRequestException({ errors: { photo: 'size' } });
+    const asset = await saveAsset(this.prisma.client, {
+      workspaceId: ctx.workspaceId,
+      projectId,
+      role: 'product_photo',
+      origin: 'upload',
+      mime,
+      data,
+      recipe: { productId: id },
+    });
+    return { assetId: asset.id };
+  }
+
+  /**
+   * The chosen photo as a library file: an upload as it is, a product photo downloaded once (only from the product's
+   * own photo addresses - never an arbitrary URL) and reused next time.
+   */
+  private async photoAsset(
+    ctx: WorkspaceRequestContext,
+    projectId: string,
+    product: { id: string; imageUrl: string | null; imageUrls: string[] },
+    photo: unknown,
+  ): Promise<string> {
+    const db = this.prisma.client;
+    const p = (photo ?? {}) as { url?: unknown; assetId?: unknown };
+    if (isId(p.assetId)) {
+      const a = await db.asset.findFirst({
+        where: { id: p.assetId, projectId, role: 'product_photo' },
+        select: { id: true },
+      });
+      if (!a) throw new BadRequestException({ errors: { photo: 'invalid' } });
+      return a.id;
+    }
+    const url = typeof p.url === 'string' ? p.url : '';
+    if (!productPhotos(product).includes(url)) {
+      throw new BadRequestException({ errors: { photo: 'invalid' } });
+    }
+    const have = await db.asset.findFirst({
+      where: { projectId, role: 'product_photo', recipe: { path: ['url'], equals: url } },
+      select: { id: true },
+    });
+    if (have) return have.id;
+    let res: Response;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    } catch {
+      throw new BadRequestException({ errors: { photo: 'download' } });
+    }
+    const mime = String(res.headers.get('content-type') ?? '')
+      .split(';')[0]!
+      .trim();
+    if (!res.ok || !MIME_EXT[mime])
+      throw new BadRequestException({ errors: { photo: 'download' } });
+    const data = Buffer.from(await res.arrayBuffer());
+    if (!data.length || data.length > MAX_PHOTO_BYTES) {
+      throw new BadRequestException({ errors: { photo: 'size' } });
+    }
+    const asset = await saveAsset(db, {
+      workspaceId: ctx.workspaceId,
+      projectId,
+      role: 'product_photo',
+      origin: 'download',
+      mime,
+      data,
+      recipe: { productId: product.id, url },
+    });
+    return asset.id;
+  }
+
+  /** Queues the PC: the product on the scene's floor at its real size, `count` variants. */
+  @Post('scenes/:id/place-product')
+  @WorkspaceRoles(...CONNECT_ROLES)
+  async place(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: Record<string, unknown> | undefined,
+    @Req() request: Ctx,
+  ) {
+    const ctx = request.workspace;
+    await this.project(ctx, projectId);
+    const db = this.prisma.client;
+    const scene = await db.scene.findFirst({
+      where: { id, projectId, workspaceId: ctx.workspaceId },
+      select: { id: true, locationId: true, assetId: true, sceneType: true },
+    });
+    if (!scene?.assetId) throw new NotFoundException();
+    if (!isId(body?.['productId']))
+      throw new BadRequestException({ errors: { productId: 'required' } });
+    const product = await this.product(ctx, projectId, body['productId']);
+    const parsed = parsePlacement(body);
+    if (!parsed.ok) throw new BadRequestException({ errors: { [parsed.error]: 'invalid' } });
+    const photoAssetId = await this.photoAsset(ctx, projectId, product, body?.['photo']);
+    const pl = parsed.placement;
+    const params = {
+      locationId: scene.locationId,
+      sceneId: scene.id,
+      sceneType: scene.sceneType,
+      sourceAssetId: scene.assetId,
+      photoAssetId,
+      productId: product.id,
+      productTitle: product.title,
+      ...pl,
+      seeds: seedsFor(pl.count),
+    };
+    return db.gpuJob.create({
+      data: {
+        workspaceId: ctx.workspaceId,
+        projectId,
+        kind: 'product_in_scene',
+        params: params as unknown as Prisma.InputJsonValue,
+      },
+      select: { id: true, status: true, createdAt: true },
+    });
+  }
+
+  @Delete('product-shots/:id')
+  @WorkspaceRoles(...CONNECT_ROLES)
+  async remove(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: Ctx,
+  ) {
+    const ctx = request.workspace;
+    await this.project(ctx, projectId);
+    const db = this.prisma.client;
+    const shot = await db.productShot.findFirst({
+      where: { id, projectId, workspaceId: ctx.workspaceId },
+      select: { id: true, assetId: true },
+    });
+    if (!shot) throw new NotFoundException();
+    const asset = await db.asset.findUnique({
+      where: { id: shot.assetId },
+      select: { path: true },
+    });
+    await db.productShot.delete({ where: { id } });
+    await db.asset.deleteMany({ where: { id: shot.assetId } });
+    const file = asset && assetFile(asset.path);
+    if (file) await unlink(file).catch(() => undefined);
+    return { ok: true };
+  }
+}

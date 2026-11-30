@@ -7,6 +7,8 @@ import {
   Check,
   ChevronLeft,
   Clock,
+  Download,
+  PackagePlus,
   PencilLine,
   Plus,
   RefreshCw,
@@ -25,6 +27,7 @@ import { apiUrl } from '@/lib/auth-client';
 import { CONNECT_ROLES } from './accounts-data';
 import { GpuPill } from './scenes';
 import { AreaRefine } from './scene-area-refine';
+import { PlaceProduct } from './scene-place-product';
 import { SceneSketches } from './scene-sketches';
 import { AddScenesDialog, LocationDialog, RefineDialog, SceneViewer } from './scenes-dialogs';
 import { TABS, type LocationDetail, type Scene } from './scenes-data';
@@ -57,6 +60,8 @@ export function SceneLocation({ locationId }: { locationId: string }) {
   const [useSketch, setUseSketch] = useState<string | null>(null);
   const [refining, setRefining] = useState<Scene | null>(null);
   const [area, setArea] = useState<Scene | null>(null);
+  const [placing, setPlacing] = useState<Scene | null>(null);
+  const [shotViewer, setShotViewer] = useState<number | null>(null);
   const reload = () => setVersion((v) => v + 1);
 
   useEffect(() => {
@@ -80,8 +85,13 @@ export function SceneLocation({ locationId }: { locationId: string }) {
   }, [base, locationId, version]);
 
   const scenes = useMemo(() => data?.scenes ?? [], [data]);
+  const shots = useMemo(() => data?.shots ?? [], [data]);
   const count = (s: Tab) =>
-    s === 'sketches' ? (data?.sketches?.length ?? 0) : scenes.filter((x) => x.status === s).length;
+    s === 'sketches'
+      ? (data?.sketches?.length ?? 0)
+      : s === 'shots'
+        ? shots.length
+        : scenes.filter((x) => x.status === s).length;
   // Opens on "New" while something waits for a decision, else on the kept scenes.
   const current: Tab = tab ?? (data && count('candidate') > 0 ? 'candidate' : 'library');
   const typeLabel = useCallback(
@@ -117,7 +127,9 @@ export function SceneLocation({ locationId }: { locationId: string }) {
   const pending = useMemo(
     () =>
       (data?.jobs ?? [])
-        .filter((j) => j.status === 'queued' || j.status === 'running')
+        .filter(
+          (j) => (j.status === 'queued' || j.status === 'running') && j.kind !== 'product_in_scene',
+        )
         .flatMap((j) => {
           const made = scenes.filter((x) => x.jobId === j.id).length;
           return Array.from(
@@ -126,6 +138,22 @@ export function SceneLocation({ locationId }: { locationId: string }) {
           );
         }),
     [scenes, data],
+  );
+  // frames still being made by "Place a product" (ADR-0043): placeholders on "With products"
+  const shotsPending = useMemo(
+    () =>
+      (data?.jobs ?? [])
+        .filter(
+          (j) => (j.status === 'queued' || j.status === 'running') && j.kind === 'product_in_scene',
+        )
+        .flatMap((j) => {
+          const made = shots.filter((x) => x.jobId === j.id).length;
+          return Array.from(
+            { length: Math.max(0, (j.params.count ?? 0) - made) },
+            (_, i) => `${j.id}-${i}`,
+          );
+        }),
+    [shots, data],
   );
   const flat = current === 'candidate' ? fresh : inTab;
 
@@ -137,6 +165,11 @@ export function SceneLocation({ locationId }: { locationId: string }) {
     ]
       .filter(Boolean)
       .join(' · ');
+  /** Under a frame with a product: its size as placed. */
+  const shotDetails = (s: { params: { widthCm?: number; lengthCm?: number } }) =>
+    s.params.widthCm && s.params.lengthCm
+      ? t('shotSize', { w: s.params.widthCm, l: s.params.lengthCm })
+      : '';
   const src = (s: Scene) => (base && s.assetId ? `${apiUrl}${base}/assets/${s.assetId}` : '');
 
   const patch = async (s: Scene, json: Record<string, unknown>) => {
@@ -216,6 +249,14 @@ export function SceneLocation({ locationId }: { locationId: string }) {
     await api(`${base}/gpu-jobs/${id}/cancel`, { method: 'POST' }).catch(() => undefined);
     reload();
   };
+  /** Deletes a frame with a product (its file too). */
+  const removeShot = async (id: string) => {
+    if (!base) return;
+    setShotViewer(null);
+    setData((d) => d && { ...d, shots: d.shots.filter((x) => x.id !== id) });
+    await api(`${base}/product-shots/${id}`, { method: 'DELETE' }).catch(() => undefined);
+    reload();
+  };
   const archiveLocation = async (archived: boolean) => {
     if (!base) return;
     await api(`${base}/scene-locations/${locationId}`, {
@@ -265,19 +306,21 @@ export function SceneLocation({ locationId }: { locationId: string }) {
   const failed = data.jobs.filter((j) => j.status === 'failed');
   const viewed = viewer !== null ? flat[viewer] : undefined;
   const jobTitle = (j: LocationDetail['jobs'][number]) =>
-    j.kind === 'scene_refine'
-      ? t(j.params.maskAssetId ? 'areaJob' : 'refineJob', {
-          n: j.params.parentNumber ?? '',
-          what: j.params.instruction ?? '',
-        })
-      : [
-          j.params.sceneTypeLabel ?? typeLabel(j.params.sceneType ?? null),
-          j.params.light && t(`lights.${j.params.light}` as 'lights.sun'),
-          j.params.angle && t(`angles.${j.params.angle}` as 'angles.front'),
-          j.params.sizeClass && t(`sizes.${j.params.sizeClass}` as 'sizes.small'),
-        ]
-          .filter(Boolean)
-          .join(' · ');
+    j.kind === 'product_in_scene'
+      ? t('placeJob', { title: j.params.productTitle ?? '' })
+      : j.kind === 'scene_refine'
+        ? t(j.params.maskAssetId ? 'areaJob' : 'refineJob', {
+            n: j.params.parentNumber ?? '',
+            what: j.params.instruction ?? '',
+          })
+        : [
+            j.params.sceneTypeLabel ?? typeLabel(j.params.sceneType ?? null),
+            j.params.light && t(`lights.${j.params.light}` as 'lights.sun'),
+            j.params.angle && t(`angles.${j.params.angle}` as 'angles.front'),
+            j.params.sizeClass && t(`sizes.${j.params.sizeClass}` as 'sizes.small'),
+          ]
+            .filter(Boolean)
+            .join(' · ');
 
   /** "Generating scene 2 of 4 · 45% · ~3 min": the stage the PC reports, the estimate from the time so far. */
   const jobLine = (j: LocationDetail['jobs'][number]) => {
@@ -292,9 +335,13 @@ export function SceneLocation({ locationId }: { locationId: string }) {
             ? t('stages.refining')
             : j.stage === 'loading'
               ? t('stages.loading')
-              : j.stage === 'uploading' || j.stage === 'saved'
-                ? t('stages.uploading')
-                : t('stages.generating', { n, total });
+              : j.stage === 'cutting'
+                ? t('stages.cutting')
+                : j.stage === 'uploading' || j.stage === 'saved'
+                  ? t('stages.uploading')
+                  : j.kind === 'product_in_scene'
+                    ? t('stages.placing', { n, total })
+                    : t('stages.generating', { n, total });
     const started = j.claimedAt ? new Date(j.claimedAt).getTime() : 0;
     const left =
       started && j.progress >= 5
@@ -484,7 +531,7 @@ export function SceneLocation({ locationId }: { locationId: string }) {
         <section className="card animate-rise mb-8 divide-y divide-line rounded-[22px] px-2">
           {active.map((j) => {
             const running = j.status === 'running';
-            const title = `${jobTitle(j)} · ${t('scenesN', { count: j.params.count ?? 0 })}`;
+            const title = `${jobTitle(j)} · ${t(j.kind === 'product_in_scene' ? 'framesN' : 'scenesN', { count: j.params.count ?? 0 })}`;
             return (
               <div key={j.id} className="flex items-center gap-3 px-2 py-3">
                 <span
@@ -593,29 +640,64 @@ export function SceneLocation({ locationId }: { locationId: string }) {
             </button>
           ))}
         </div>
-        {current !== 'candidate' && current !== 'sketches' && typesHere.length > 1 && (
-          <div className="flex flex-wrap gap-1.5 text-sm">
-            {[[null, inTab.length] as const, ...typesHere].map(([k, n]) => (
-              <button
-                key={k ?? 'all'}
-                type="button"
-                aria-pressed={(k || null) === type}
-                onClick={() => setType(k || null)}
-                className={`rounded-full border px-3 py-1.5 ${
-                  (k || null) === type
-                    ? 'border-accent bg-accent text-accent-foreground'
-                    : 'border-line text-muted hover:text-foreground'
-                }`}
-              >
-                {k === null ? t('allTypes') : typeLabel(k)}{' '}
-                {k !== null && <span className="opacity-70">{n}</span>}
-              </button>
-            ))}
-          </div>
-        )}
+        {current !== 'candidate' &&
+          current !== 'sketches' &&
+          current !== 'shots' &&
+          typesHere.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 text-sm">
+              {[[null, inTab.length] as const, ...typesHere].map(([k, n]) => (
+                <button
+                  key={k ?? 'all'}
+                  type="button"
+                  aria-pressed={(k || null) === type}
+                  onClick={() => setType(k || null)}
+                  className={`rounded-full border px-3 py-1.5 ${
+                    (k || null) === type
+                      ? 'border-accent bg-accent text-accent-foreground'
+                      : 'border-line text-muted hover:text-foreground'
+                  }`}
+                >
+                  {k === null ? t('allTypes') : typeLabel(k)}{' '}
+                  {k !== null && <span className="opacity-70">{n}</span>}
+                </button>
+              ))}
+            </div>
+          )}
       </div>
 
-      {current === 'sketches' ? (
+      {current === 'shots' ? (
+        shots.length === 0 && shotsPending.length === 0 ? (
+          <p className="py-10 text-center text-sm text-muted">{t('noShots')}</p>
+        ) : (
+          <div className="animate-rise grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {shotsPending.map((k) => placeholder(k))}
+            {shots.map((s, i) => (
+              <article key={s.id} className="card overflow-hidden rounded-[20px]">
+                <button
+                  type="button"
+                  className="block w-full"
+                  onClick={() => setShotViewer(i)}
+                  aria-label={t('open')}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- served by the API with the session cookie */}
+                  <img
+                    src={base ? `${apiUrl}${base}/assets/${s.assetId}` : ''}
+                    alt=""
+                    loading="lazy"
+                    className="aspect-[3/2] w-full object-cover"
+                  />
+                </button>
+                <div className="px-3 pt-2.5 pb-3">
+                  <p className="truncate text-sm font-semibold" title={s.title}>
+                    {s.title}
+                  </p>
+                  <p className="truncate text-xs text-muted">{shotDetails(s)}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      ) : current === 'sketches' ? (
         base && (
           <SceneSketches
             base={base}
@@ -697,7 +779,7 @@ export function SceneLocation({ locationId }: { locationId: string }) {
         </div>
       )}
 
-      {viewed && !area && (
+      {viewed && !area && !placing && (
         <SceneViewer
           src={src(viewed)}
           title={`${typeLabel(viewed.sceneType)}${viewed.status === 'candidate' ? ` · №${viewed.number}` : ''}`}
@@ -731,6 +813,14 @@ export function SceneLocation({ locationId }: { locationId: string }) {
                 )}
                 {viewed.status === 'library' && (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => setPlacing(viewed)}
+                      className="flex h-10 items-center gap-1.5 rounded-xl bg-white px-4 text-sm font-semibold text-black"
+                    >
+                      <PackagePlus size={15} aria-hidden="true" />
+                      {t('place')}
+                    </button>
                     <button
                       type="button"
                       onClick={() => void setCover(viewed)}
@@ -797,6 +887,56 @@ export function SceneLocation({ locationId }: { locationId: string }) {
         />
       )}
 
+      {shotViewer !== null && shots[shotViewer] && base && (
+        <SceneViewer
+          src={`${apiUrl}${base}/assets/${shots[shotViewer].assetId}`}
+          title={shots[shotViewer].title}
+          details={shotDetails(shots[shotViewer])}
+          position={`${shotViewer + 1} / ${shots.length}`}
+          onPrev={shotViewer > 0 ? () => setShotViewer((v) => (v ?? 1) - 1) : undefined}
+          onNext={
+            shotViewer < shots.length - 1 ? () => setShotViewer((v) => (v ?? 0) + 1) : undefined
+          }
+          onClose={() => setShotViewer(null)}
+          actions={
+            <>
+              <a
+                href={`${apiUrl}${base}/assets/${shots[shotViewer].assetId}`}
+                download={`${shots[shotViewer].title.slice(0, 60)}.png`}
+                className="flex h-10 items-center gap-1.5 rounded-xl bg-white px-4 text-sm font-semibold text-black"
+              >
+                <Download size={15} aria-hidden="true" />
+                {t('download')}
+              </a>
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => void removeShot(shots[shotViewer].id)}
+                  className="flex h-10 items-center gap-1.5 rounded-xl px-4 text-sm text-white/70 hover:text-white"
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  {t('delete')}
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
+      {placing && base && (
+        <PlaceProduct
+          base={base}
+          sceneId={placing.id}
+          src={src(placing)}
+          title={typeLabel(placing.sceneType)}
+          onClose={() => setPlacing(null)}
+          onQueued={() => {
+            setPlacing(null);
+            setViewer(null);
+            setTab('shots');
+            reload();
+          }}
+        />
+      )}
       {dialog === 'edit' && base && (
         <LocationDialog
           base={base}

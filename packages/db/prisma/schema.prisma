@@ -670,6 +670,9 @@ model ShopProduct {
   title            String
   url              String?
   imageUrl         String?
+  /// Every photo of the product at full size (Etsy url_fullxfull, a feed's image_link + additional_image_link) - for
+  /// "Product in a scene" (ADR-0043); empty until the next sync.
+  imageUrls        String[]      @default([])
   /// Platform state: active, inactive, sold_out, draft, expired.
   state            String
   price            Int?
@@ -709,6 +712,7 @@ model ShopProduct {
   issueIgnores  ShopProductIssueIgnore[]
   seoChecks     ProductSeoCheck[]
   calendarItems CalendarItem[]
+  shots         ProductShot[]
 
   @@unique([accountId, externalId])
   @@index([projectId])
@@ -1268,6 +1272,7 @@ model GpuJob {
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
   scenes      Scene[]
+  shots       ProductShot[]
 
   @@index([status, createdAt])
   @@index([projectId, createdAt])
@@ -1341,6 +1346,8 @@ model Scene {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
+  shots        ProductShot[]
+
   @@index([projectId, status])
   @@index([locationId, status])
   @@map("scene")
@@ -1392,4 +1399,30 @@ model SceneSketch {
 
   @@index([locationId, position])
   @@map("scene_sketch")
+}
+
+/// A product placed into a library scene on the owner's PC (ADR-0043): the frame, the scene, the product and how it was
+/// placed (size, thickness, the 4 floor corners, turn, photo).
+model ProductShot {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  workspaceId String       @db.Uuid
+  projectId   String       @db.Uuid
+  locationId  String       @db.Uuid
+  sceneId     String?      @db.Uuid
+  scene       Scene?       @relation(fields: [sceneId], references: [id], onDelete: SetNull)
+  productId   String?      @db.Uuid
+  product     ShopProduct? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  /// The product's title when placed (the product may go away with its channel).
+  title       String
+  /// Number among the variants of its job.
+  number      Int          @default(1)
+  params      Json
+  assetId     String       @db.Uuid
+  jobId       String?      @db.Uuid
+  job         GpuJob?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+
+  @@index([locationId, createdAt])
+  @@index([productId])
+  @@map("product_shot")
 }

@@ -21,7 +21,10 @@ function decode(text: string): string {
     .trim();
 }
 
-/** The items of a feed: each as { field → text }, the first value of a field winning. */
+/** Fields a feed repeats (several values, kept one per line). */
+const REPEATED = new Set(['additional_image_link']);
+
+/** The items of a feed: each as { field → text }, the first value of a field winning (a repeated one: all, by line). */
 export function parseFeed(xml: string): FeedItem[] {
   const items: FeedItem[] = [];
   for (const block of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
@@ -30,6 +33,7 @@ export function parseFeed(xml: string): FeedItem[] {
     for (const field of block[1]!.matchAll(/<(g:)?([a-z_]+)\b[^>]*>([\s\S]*?)<\/\1\2>/gi)) {
       const key = field[2]!.toLowerCase();
       if (!(key in item)) item[key] = decode(field[3]!);
+      else if (REPEATED.has(key)) item[key] += `\n${decode(field[3]!)}`;
     }
     items.push(item);
   }
@@ -64,6 +68,9 @@ export function mapFeedItem(item: FeedItem): ProductData | null {
     title,
     url: item['link'] || undefined,
     imageUrl: item['image_link'] || undefined,
+    imageUrls: [item['image_link'], ...(item['additional_image_link'] ?? '').split('\n')]
+      .map((u) => u?.trim())
+      .filter((u): u is string => !!u && /^https?:\/\//i.test(u)),
     state: stateOf(item['availability']),
     price: parsePrice(item['price']),
     quantity: null,

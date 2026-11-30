@@ -4,7 +4,7 @@ export const LIGHTS = ['sun', 'evening'] as const;
 export const ANGLES = ['front', 'side'] as const;
 export const SIZE_CLASSES = ['small', 'medium', 'large', 'runner'] as const;
 export const PRODUCT_TYPES = ['lizhnyk', 'rug', 'runner', 'panel', 'pillow', 'pouf'] as const;
-export const TABS = ['library', 'candidate', 'sketches', 'archived'] as const;
+export const TABS = ['library', 'candidate', 'shots', 'sketches', 'archived'] as const;
 
 export type Direction = (typeof DIRECTIONS)[number];
 export type GpuState = 'ready' | 'busy' | 'offline';
@@ -71,6 +71,8 @@ export interface GpuJob {
     parentNumber?: number;
     /** "Refine an area": the owner's mask. */
     maskAssetId?: string | null;
+    /** "Product in a scene" (ADR-0043): which product. */
+    productTitle?: string;
   };
   createdAt: string;
   finishedAt: string | null;
@@ -86,7 +88,21 @@ export interface LocationDetail {
   allTypes: { key: string; label: string }[];
   /** The owner's sketches of rooms in this location. */
   sketches: SceneSketch[];
+  /** Frames with products placed into its scenes (ADR-0043), newest first. */
+  shots: ProductShot[];
   gpu: Gpu;
+}
+
+export interface ProductShot {
+  id: string;
+  sceneId: string | null;
+  productId: string | null;
+  title: string;
+  number: number;
+  params: { widthCm?: number; lengthCm?: number; thicknessMm?: number; turn?: number };
+  assetId: string;
+  jobId: string | null;
+  createdAt: string;
 }
 
 export interface SceneSketch {

@@ -7,6 +7,8 @@ Ready = the owner's switch is on (no file ~/.adelie-gpu-off) and at least MIN_VR
 Jobs:
   scene_refine     - one scene edited by the owner's instruction (FLUX 3 Klein, the scene as image 1); with the owner's
                      mask ("Refine an area") the area is tinted red for the model and only it is pasted back.
+  product_in_scene - a flat product (rug, lizhnyk, runner) on the floor of a library scene by the owner's 4 corners
+                     (ADR-0043): cut out once per photo (rug_cut.sh), placed and re-lit (rug_in_scene.sh).
   scene_candidates - a room mock-up in real centimetres (prototypes/scene_proxy.py) dressed by FLUX 3 Image Klein
                      (prototypes/wf_flux3.py); one scene per seed, uploaded with its recipe. The prompt and the mock-up
                      come with the job (built in Adelie from the project's rules); scene_prompt() is the fallback.
@@ -481,7 +483,52 @@ def scene_refine(job):
     if tinted: tinted.unlink(missing_ok=True)
 
 
-JOBS = {"scene_candidates": scene_candidates, "scene_refine": scene_refine}
+# --- product_in_scene (ADR-0043) -------------------------------------------------------------------------------------
+
+def product_in_scene(job):
+    """A flat product on the floor of a library scene: the owner's 4 corners (shares of the frame), its real size,
+    thickness and turn. The photo is cut out once (kept per photo file: prototypes/rug_cut.sh), then each seed is one
+    frame from prototypes/rug_in_scene.sh - the product's own colour and pile, the room's light, no thick side."""
+    p = job["params"]; jid = job["id"]
+    work = COMFY_DIR / "work" / "adelie" / jid; work.mkdir(parents=True, exist_ok=True)
+    seeds = p.get("seeds") or [1]
+    prog = Progress(jid, len(seeds))
+    prog.set(stage="cutting")
+    room = work / "room.png"; room.write_bytes(fetch(f"/gpu/jobs/{jid}/source"))
+    photo = work / "photo"; photo.write_bytes(fetch(f"/gpu/jobs/{jid}/photo"))
+    size = f"{int(p['widthCm'])}x{int(p['lengthCm'])}"
+    cut_name = f"adelie_cut_{p['photoAssetId']}"          # the same photo is cut once
+    run(["bash", PROTO / "rug_cut.sh", cut_name, photo, size])
+    cut = COMFY_DIR / "work" / cut_name / "cut_top_hr.png"
+    w, h = map(int, run([PY, "-I", "-c", f"from PIL import Image; print(*Image.open('{room}').size)"]).split())
+    quad = " ".join(f"{round(x * w)},{round(y * h)}" for x, y in p["corners"])
+    turn = int(p.get("turn") or 0)
+    for n, seed in enumerate(seeds, 1):
+        prog.set(stage="generating", done=n - 1)
+        name = f"adelie_{jid}_{n}"
+        run(["bash", PROTO / "rug_in_scene.sh", name, room, cut, quad, int(p.get("thicknessMm") or 5), seed],
+            env={"TURN": str(turn) if turn else "", "CROP": "1", "PROGRESS_FILE": str(prog.file)})
+        img = COMFY_DIR / "output" / name / f"{name}_{seed}.png"
+        if not img.exists():
+            raise RuntimeError("rug_in_scene.sh: no frame")
+        prog.set(stage="uploading")
+        meta = {"seed": seed, "model": MODEL, "size": size, "turn": turn, "corners": p["corners"],
+                "thicknessMm": p.get("thicknessMm"), "recipe": "rug_in_scene.sh"}
+        call(f"/gpu/jobs/{jid}/shots", data=img.read_bytes(), timeout=300,
+             headers={"Content-Type": "image/png", "X-Number": str(n),
+                      "X-Meta": base64.b64encode(json.dumps(meta).encode()).decode()})
+        shutil.rmtree(COMFY_DIR / "output" / name, ignore_errors=True)
+        shutil.rmtree(COMFY_DIR / "work" / name, ignore_errors=True)
+        for f in (COMFY_DIR / "input").glob(f"{name}_*"):
+            f.unlink(missing_ok=True)
+        prog.set(stage="saved", done=n)
+        report(job={**(_status.get("job") or {}), "done": n})
+        print(f"  frame {n}/{len(seeds)} uploaded", flush=True)
+    prog.close()
+    comfy_free()
+
+
+JOBS = {"scene_candidates": scene_candidates, "scene_refine": scene_refine, "product_in_scene": product_in_scene}
 
 
 def goodbye(*_):
@@ -494,7 +541,7 @@ def goodbye(*_):
     os._exit(0)
 
 
-_CODE = [Path(__file__), *sorted(PROTO.glob("*.py"))]
+_CODE = [Path(__file__), *sorted(PROTO.glob("*.py")), *sorted(PROTO.glob("*.sh"))]
 _STAMP = {p: p.stat().st_mtime for p in _CODE if p.exists()}
 
 

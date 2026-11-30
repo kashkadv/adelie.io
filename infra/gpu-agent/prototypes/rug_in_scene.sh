@@ -80,6 +80,6 @@ $PY -I -c "from PIL import Image; r=Image.open('$WK/rug_x2.png'); r.resize(Image
 
 echo "== 5. finish"
 GMIN=0.85 EDGE_DOWN=2 FAR=B $PY -I "$P/rerender_finish.py" $WK/placed.png $WK/rug_x2.png $WK/alpha_rgba.png $WK/finished.png
-ORIG=$WK/cut_scene.png DETAIL_SIG=${DETAIL_SIG:-8} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
+ORIG=$WK/cut_scene.png DETAIL_SIG=${DETAIL_SIG:-8} CROP=${CROP:-0.88} $PY -I "$P/final_look.py" $WK/finished.png $WK/placed.png $WK/alpha.png $OUTD/${NAME}_${SEED}.png | grep -v "^pattern match"
 mkdir -p $WK/raw; mv $CUI/output/$NAME/*_0000*.png $WK/raw/ 2>/dev/null || true
 echo "done: $OUTD/${NAME}_${SEED}.png"

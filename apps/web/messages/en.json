@@ -2239,6 +2239,7 @@
     "tabs": {
       "library": "Scenes",
       "candidate": "New",
+      "shots": "With products",
       "sketches": "Sketches",
       "archived": "Archive"
     },
@@ -2276,7 +2277,10 @@
       "reference": "Could not upload the photo",
       "references": "A reference was not found — add it again",
       "sketch": "Could not upload the sketch",
-      "sketchId": "Sketch not found"
+      "sketchId": "Sketch not found",
+      "photo": "Could not get the product photo",
+      "size": "Size from 10 to 600 cm, thickness from 1 to 80 mm",
+      "corners": "Place the 4 corners so they make a quadrilateral"
     },
     "stages": {
       "mockup": "building the mock-up",
@@ -2284,7 +2288,9 @@
       "generating": "generating scene {n} of {total}",
       "uploading": "saving",
       "describing": "describing the references",
-      "refining": "photo finish"
+      "refining": "photo finish",
+      "cutting": "cutting out the product",
+      "placing": "placing the product, version {n} of {total}"
     },
     "etaMinutes": "~{count} min",
     "etaUnderMinute": "under a minute",
@@ -2326,6 +2332,29 @@
     "sketchUse": "Scenes from this sketch",
     "sketch": "Sketch",
     "sketchHint": "The room from the sketch: composition, architecture and furniture as drawn. Without a sketch — the scene type's mock-up.",
-    "noSketch": "No sketch (mock-up)"
+    "noSketch": "No sketch (mock-up)",
+    "place": "Place a product",
+    "placeTitle": "Place a product · {scene}",
+    "placeLead": "Drag the 4 corners to where the product lies on the floor. The photo overlay is approximate — the PC cuts the product out and places it at its exact size.",
+    "placeProduct": "Product",
+    "placeProductSearch": "Search products",
+    "placeNone": "Nothing found",
+    "placePhoto": "Photo",
+    "placePhotoHint": "Best: the whole product, from above or nearly, on a plain background. The top of the photo is the far edge on the floor; “Turn” rotates the product.",
+    "placeUpload": "Own photo",
+    "placeNoPhotos": "The product has no photos — upload your own (photos appear after the next sync).",
+    "placeWidth": "Width, cm",
+    "placeLength": "Length, cm",
+    "placeSizeHint": "Without the fringe. The PC puts the larger number along the longer side on the photo.",
+    "placeThickness": "Thickness, mm",
+    "placeTurn": "Turn",
+    "placeReset": "Reset corners",
+    "placeSubmit": "Place",
+    "placeChoose": "Choose a product and a photo",
+    "placeJob": "Product in a scene: {title}",
+    "framesN": "{count, plural, one {# frame} other {# frames}}",
+    "noShots": "No frames with products yet. Open a scene and press “Place a product”.",
+    "download": "Download",
+    "shotSize": "{w}×{l} cm"
   }
 }

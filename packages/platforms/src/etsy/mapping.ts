@@ -135,6 +135,9 @@ export function mapListing(raw: EtsyListing): ProductData {
     title: unescapeHtml(raw.title?.trim() || String(raw.listing_id)),
     url: raw.url,
     imageUrl: raw.images?.[0]?.url_570xN ?? raw.images?.[0]?.url_fullxfull,
+    imageUrls: (raw.images ?? [])
+      .map((i) => i.url_fullxfull ?? i.url_570xN)
+      .filter((u): u is string => !!u),
     state: raw.state ?? 'active',
     price: money(raw.price),
     quantity: count(raw.quantity),

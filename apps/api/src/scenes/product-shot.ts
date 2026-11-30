@@ -1,0 +1,64 @@
+/**
+ * "Product in a scene" (ADR-0043): what the owner sends to place a flat product on a scene's floor, checked before it
+ * becomes a PC job.
+ */
+export const TURNS = [0, 90, 180, 270] as const;
+export type Turn = (typeof TURNS)[number];
+
+export interface Placement {
+  widthCm: number;
+  lengthCm: number;
+  thicknessMm: number;
+  /** The product's 4 corners on the floor, as shares of the frame: far-left, far-right, near-right, near-left. */
+  corners: [number, number][];
+  turn: Turn;
+  count: number;
+}
+
+const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN);
+
+/** The placement, or the name of the first field that is wrong. */
+export function parsePlacement(
+  b: Record<string, unknown> | undefined,
+): { ok: true; placement: Placement } | { ok: false; error: string } {
+  const widthCm = Math.round(num(b?.['widthCm']));
+  const lengthCm = Math.round(num(b?.['lengthCm']));
+  const thicknessMm = Math.round(num(b?.['thicknessMm'] ?? 5));
+  if (!(widthCm >= 10 && widthCm <= 600)) return { ok: false, error: 'widthCm' };
+  if (!(lengthCm >= 10 && lengthCm <= 600)) return { ok: false, error: 'lengthCm' };
+  if (!(thicknessMm >= 1 && thicknessMm <= 80)) return { ok: false, error: 'thicknessMm' };
+  const raw = b?.['corners'];
+  if (!Array.isArray(raw) || raw.length !== 4) return { ok: false, error: 'corners' };
+  const corners: [number, number][] = [];
+  for (const c of raw) {
+    const x = num(Array.isArray(c) ? c[0] : NaN);
+    const y = num(Array.isArray(c) ? c[1] : NaN);
+    // a corner may sit a little outside the frame (a rug cut by the frame edge), not far away
+    if (!(x >= -0.5 && x <= 1.5 && y >= -0.5 && y <= 1.5)) return { ok: false, error: 'corners' };
+    corners.push([Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4]);
+  }
+  // the quad must have an area (not 4 points on a line) and its far edge above its near edge
+  const area =
+    0.5 *
+    Math.abs(
+      corners.reduce((s, [x, y], i) => {
+        const [nx, ny] = corners[(i + 1) % 4]!;
+        return s + x * ny - nx * y;
+      }, 0),
+    );
+  if (area < 0.002) return { ok: false, error: 'corners' };
+  const turn = num(b?.['turn'] ?? 0);
+  if (!(TURNS as readonly number[]).includes(turn)) return { ok: false, error: 'turn' };
+  const count = num(b?.['count'] ?? 1);
+  if (![1, 2, 3, 4].includes(count)) return { ok: false, error: 'count' };
+  return {
+    ok: true,
+    placement: { widthCm, lengthCm, thicknessMm, corners, turn: turn as Turn, count },
+  };
+}
+
+/** The photo URLs of a product, the stored list first, then the old single image (until the next sync). */
+export function productPhotos(p: { imageUrls: string[]; imageUrl: string | null }): string[] {
+  const all = [...p.imageUrls, ...(p.imageUrl ? [p.imageUrl] : [])];
+  return [...new Set(all.filter((u) => /^https:\/\//i.test(u)))];
+}

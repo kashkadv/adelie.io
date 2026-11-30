@@ -180,6 +180,80 @@ export class GpuAgentController {
     return this.sendAsset(job.projectId, assetId, res);
   }
 
+  /** The product photo of a "Product in a scene" job (ADR-0043). */
+  @Get('jobs/:id/photo')
+  async photo(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request, @Res() res: Response) {
+    const job = await this.ownJob(req, id);
+    const assetId = (job?.params as { photoAssetId?: unknown } | undefined)?.photoAssetId;
+    if (!job || typeof assetId !== 'string') return res.status(404).json({ error: 'job' });
+    return this.sendAsset(job.projectId, assetId, res);
+  }
+
+  /** One frame of a "Product in a scene" job: the image as the body, its number and recipe in headers. */
+  @Post('jobs/:id/shots')
+  async shot(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request, @Res() res: Response) {
+    const job = await this.ownJob(req, id);
+    if (!job || job.kind !== 'product_in_scene') return res.status(404).json({ error: 'job' });
+    const mime = String(req.headers['content-type'] ?? '')
+      .split(';')[0]!
+      .trim();
+    if (!MIME_EXT[mime]) return res.status(415).json({ error: 'type' });
+    const data = await readBinary(req, MAX_IMAGE_BYTES);
+    if (!data) return res.status(413).json({ error: 'too_large' });
+    let meta: Record<string, unknown> = {};
+    try {
+      meta = JSON.parse(
+        Buffer.from(String(req.headers['x-meta'] ?? ''), 'base64').toString('utf8') || '{}',
+      );
+    } catch {
+      return res.status(400).json({ error: 'meta' });
+    }
+    const number = Number(req.headers['x-number'] ?? 1);
+    const p = job.params as Record<string, unknown>;
+    const db = this.prisma.client;
+    const asset = await saveAsset(db, {
+      workspaceId: job.workspaceId,
+      projectId: job.projectId,
+      role: 'product_shot',
+      origin: 'generated',
+      mime,
+      data,
+      recipe: meta,
+    });
+    const { seeds: _s, ...placed } = p;
+    const productId = typeof p['productId'] === 'string' ? p['productId'] : null;
+    const product =
+      productId &&
+      (await db.shopProduct.findFirst({
+        where: { id: productId, projectId: job.projectId },
+        select: { id: true },
+      }));
+    const sceneId = typeof p['sceneId'] === 'string' ? p['sceneId'] : null;
+    const scene =
+      sceneId &&
+      (await db.scene.findFirst({
+        where: { id: sceneId, projectId: job.projectId },
+        select: { id: true },
+      }));
+    const shot = await db.productShot.create({
+      data: {
+        workspaceId: job.workspaceId,
+        projectId: job.projectId,
+        locationId: String(p['locationId']),
+        sceneId: scene ? scene.id : null,
+        productId: product ? product.id : null,
+        title:
+          (typeof p['productTitle'] === 'string' ? p['productTitle'].slice(0, 300) : '') || '—',
+        number: Number.isInteger(number) ? number : 1,
+        params: { ...placed, ...meta } as Prisma.InputJsonValue,
+        assetId: asset.id,
+        jobId: job.id,
+      },
+      select: { id: true },
+    });
+    return res.json({ shotId: shot.id, assetId: asset.id });
+  }
+
   /** The owner's mask of a "Refine an area" job (white = change). */
   @Get('jobs/:id/mask')
   async mask(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request, @Res() res: Response) {

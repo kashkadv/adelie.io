@@ -604,6 +604,7 @@ export async function runSync(
               title: p.title,
               url: p.url ?? null,
               imageUrl: p.imageUrl ?? null,
+              ...(p.imageUrls ? { imageUrls: p.imageUrls } : {}),
               state: p.state,
               price: p.price?.amount ?? null,
               currency: p.price?.currency ?? null,
