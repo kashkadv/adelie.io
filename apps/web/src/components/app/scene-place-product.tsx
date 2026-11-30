@@ -261,6 +261,46 @@ export function PlaceProduct({
   const digits = (v: string) => v.replace(/[^\d]/g, '').slice(0, 3);
   const poly = corners.map(([x, y]) => `${x},${y}`).join(' ');
 
+  // Where the fringe goes, drawn as strands on those edges (owner, 2026-11-30: "short / long edges" alone was a puzzle
+  // once the product was turned). The product's long side is the photo's longer side (as the PC cuts it); photo edge i
+  // (top, right, bottom, left) lands on edge (i + 3·turn) of the corners, as the overlay does.
+  const strands = useMemo(() => {
+    if (fringe === 'none' || !box || !photoSize) return [];
+    const cm = Number(fringeCm);
+    const w = Number(width);
+    const l = Number(length);
+    if (!cm || !w || !l) return [];
+    const longAcross = photoSize.w >= photoSize.h;
+    const photoEdges = (fringe === 'long') === longAcross ? [0, 2] : [1, 3];
+    const edgeCm = fringe === 'long' ? Math.max(w, l) : Math.min(w, l);
+    const px = corners.map(([x, y]) => [x * box.w, y * box.h] as P);
+    const cx = px.reduce((s, p) => s + p[0], 0) / 4;
+    const cy = px.reduce((s, p) => s + p[1], 0) / 4;
+    const out: [P, P][] = [];
+    for (const pe of photoEdges) {
+      const e = (pe + 3 * (turn / 90)) % 4;
+      const [ax, ay] = px[e]!;
+      const [bx, by] = px[(e + 1) % 4]!;
+      const len = Math.hypot(bx - ax, by - ay);
+      let nx = -(by - ay) / len;
+      let ny = (bx - ax) / len;
+      // outwards: away from the middle of the product
+      if (nx * ((ax + bx) / 2 - cx) + ny * ((ay + by) / 2 - cy) < 0) [nx, ny] = [-nx, -ny];
+      const reach = (len * cm) / edgeCm;
+      const n = Math.max(8, Math.round(len / 9));
+      for (let i = 0; i <= n; i++) {
+        const t = (i + 0.5) / (n + 1);
+        const x = ax + (bx - ax) * t;
+        const y = ay + (by - ay) * t;
+        out.push([
+          [x / box.w, y / box.h],
+          [(x + nx * reach) / box.w, (y + ny * reach) / box.h],
+        ]);
+      }
+    }
+    return out;
+  }, [fringe, fringeCm, width, length, box, photoSize, corners, turn]);
+
   return createPortal(
     <div
       role="dialog"
@@ -345,6 +385,20 @@ export function PlaceProduct({
               vectorEffect="non-scaling-stroke"
               pointerEvents="none"
             />
+            {strands.map(([[x1, y1], [x2, y2]], i) => (
+              <line
+                key={i}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke="white"
+                strokeWidth={1.5}
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
+              />
+            ))}
           </svg>
           {corners.map(([x, y], i) => (
             <button

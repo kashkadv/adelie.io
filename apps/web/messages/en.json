@@ -2364,7 +2364,7 @@
       "long": "On the long edges"
     },
     "placeFringeCm": "Fringe, cm",
-    "placeFringeHint": "Where this product has a fringe. The PC draws it only there and at that length; the other edges stay straight, as on the photo.",
+    "placeFringeHint": "Where this product has a fringe — shown as strands on those edges in the editor. The PC draws it only there and at that length; the other edges stay straight, as on the photo.",
     "placeNotes": "Wishes",
     "placeNotesHint": "Optional. Anything else about the product, in any language: “the fringe is white and thick”. Only the product, not the room.",
     "placeNotesPlaceholder": "E.g. the fringe is white and thick"
