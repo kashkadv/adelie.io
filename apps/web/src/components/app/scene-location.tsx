@@ -24,6 +24,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { apiUrl } from '@/lib/auth-client';
+import { InfoTip } from '../ui/info-tip';
 import { CONNECT_ROLES } from './accounts-data';
 import { GpuPill } from './scenes';
 import { AreaRefine } from './scene-area-refine';
@@ -692,7 +693,19 @@ export function SceneLocation({ locationId }: { locationId: string }) {
                   <p className="truncate text-sm font-semibold" title={s.title}>
                     {s.title}
                   </p>
-                  <p className="truncate text-xs text-muted">{shotDetails(s)}</p>
+                  <p className="flex items-center gap-1.5 text-xs text-muted">
+                    <span className="truncate">{shotDetails(s)}</span>
+                    {s.params.footprint && !s.params.footprint.ok && (
+                      <InfoTip
+                        tone="warning"
+                        title={t('shotSizeOff')}
+                        text={t('shotSizeOffHint', {
+                          outside: Math.round(s.params.footprint.outside * 100),
+                          covered: Math.round(s.params.footprint.covered * 100),
+                        })}
+                      />
+                    )}
+                  </p>
                 </div>
               </article>
             ))}

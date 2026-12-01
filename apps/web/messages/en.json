@@ -2338,14 +2338,14 @@
     "noSketch": "No sketch (mock-up)",
     "place": "Place a product",
     "placeTitle": "Place a product · {scene}",
-    "placeLead": "Drag the 4 corners to where the product lies on the floor. The photo overlay is approximate — the PC cuts the product out and places it at its exact size.",
+    "placeLead": "Drag the 4 corners to where the product lies on the floor. The red line is the top of the photo.",
     "placeProduct": "Product",
     "placeProductSearch": "Search products",
     "placeNone": "Nothing found",
     "placePhoto": "Photo",
     "placePhotoHint": "Best: the whole product, from above or nearly, on a plain background. The top of the photo is the far edge on the floor; “Turn” rotates the product.",
     "placeExecutor": "Done by",
-    "placeExecutorHint": "Nano Banana Pro (Google, cloud): places the product from its photo with natural light and shadow; ≈ $0.14 a frame (up to $0.28 when the rug left the zone and the request was repeated), ~30–60 s, no PC needed. PC — free, when it is on.",
+    "placeExecutorHint": "Nano Banana Pro (Google, cloud): places the product from its photo with natural light and shadow; ≈ $0.14 a frame, ~30 s, no PC needed. PC — free, when it is on.",
     "executors": {
       "cloud": "Nano Banana Pro",
       "pc": "PC"
@@ -2381,6 +2381,14 @@
     "placeFringeHint": "Where this product has a fringe — shown as strands on those edges in the editor. The PC draws it only there and at that length; the other edges stay straight, as on the photo.",
     "placeNotes": "Wishes",
     "placeNotesHint": "Optional. Anything else about the product, in any language: “the fringe is white and thick”. Only the product, not the room.",
-    "placeNotesPlaceholder": "E.g. the fringe is white and thick"
+    "placeNotesPlaceholder": "E.g. the fringe is white and thick",
+    "placeRetry": "Retry if the size is off",
+    "placeRetryHint": "If the rug clearly left the zone or did not cover it, the server asks once more and keeps the better frame. A frame then costs up to ≈ $0.28 instead of ≈ $0.14.",
+    "shotSizeOff": "The rug missed the zone",
+    "shotSizeOffHint": "{outside}% of the rug lies outside the zone, {covered}% of the zone is covered. Place it again, or turn on “Retry if the size is off”.",
+    "placeSecProduct": "Product",
+    "placeSecSize": "Size",
+    "placeSecDetails": "Details",
+    "placeSecRun": "Generation"
   }
 }

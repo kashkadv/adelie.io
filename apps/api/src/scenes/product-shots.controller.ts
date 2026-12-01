@@ -297,6 +297,8 @@ export class ProductShotsController {
       productTitle: product.title,
       ...pl,
       notesEn,
+      // one more request when the rug left the zone - only when the owner turns it on (ADR-0044)
+      sizeRetry: executor === 'cloud' && body?.['sizeRetry'] === true,
       seeds: seedsFor(pl.count),
     };
     const job = await db.gpuJob.create({

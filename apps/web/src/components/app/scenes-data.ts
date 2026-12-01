@@ -99,7 +99,14 @@ export interface ProductShot {
   productId: string | null;
   title: string;
   number: number;
-  params: { widthCm?: number; lengthCm?: number; thicknessMm?: number; turn?: number };
+  params: {
+    widthCm?: number;
+    lengthCm?: number;
+    thicknessMm?: number;
+    turn?: number;
+    /** Cloud shots (ADR-0044): how the rug fits the owner's zone - shares outside it and of it covered. */
+    footprint?: { outside: number; covered: number; ok: boolean };
+  };
   assetId: string;
   jobId: string | null;
   createdAt: string;

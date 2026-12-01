@@ -327,6 +327,7 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
     photoAssetId: string;
     refAssetIds?: string[];
     notesEn?: string;
+    sizeRetry?: boolean;
   };
   const fail = (error: string) =>
     db.gpuJob.update({
@@ -419,7 +420,8 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
     let made = await ask(n, 1);
     if (!made) return;
     // the size holds in about half of the frames (test 2026-12-01): one more try when the rug left the zone
-    if (!made.fit.ok && img.sizeRetry) {
+    // only when the owner asked for it in the editor (owner, 2026-12-01: "I would not want it to retry on its own")
+    if (!made.fit.ok && img.sizeRetry && p.sizeRetry === true) {
       await progress(Math.round((100 * (n - 0.6)) / count), null);
       const again = await ask(n, 2);
       if (!again) return;

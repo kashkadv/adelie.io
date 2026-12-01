@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { api, ApiError } from '@/lib/api';
 import { apiUrl } from '@/lib/auth-client';
 import { InfoTip } from '../ui/info-tip';
+import { Switch } from '../ui/switch';
 import { Select } from '../ui/select';
 
 type P = [number, number];
@@ -101,6 +102,8 @@ export function PlaceProduct({
   const [executor, setExecutor] = useState<'cloud' | 'pc'>('pc');
   /** More photos of the product as references (the cloud only), by key. */
   const [refs, setRefs] = useState<string[]>([]);
+  /** One more request when the rug left the zone (ADR-0044) - off unless the owner turns it on. */
+  const [sizeRetry, setSizeRetry] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -294,6 +297,7 @@ export function PlaceProduct({
           notes: notes.trim(),
           count: Number(count),
           executor,
+          sizeRetry: executor === 'cloud' && sizeRetry,
           refs:
             executor === 'cloud'
               ? photos.filter((p) => refs.includes(photoKey(p)) && photoKey(p) !== photoKey(photo))
@@ -377,28 +381,16 @@ export function PlaceProduct({
       role="dialog"
       aria-modal="true"
       aria-label={t('placeTitle', { scene: title })}
-      className="fixed inset-0 z-[90] flex flex-col bg-black/85 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-black/85 backdrop-blur-sm lg:flex-row lg:overflow-hidden"
     >
-      <div className="flex items-center gap-3 px-4 py-3 text-white">
-        <div className="min-w-0 flex-1">
+      {/* the room: as large as the screen allows, the actions on the corners under it (owner, 2026-12-01: the form
+          under the photo covered the floor; then the form floated beside it and looked untidy) */}
+      <div className="flex min-w-0 flex-col px-4 pt-3 pb-4 lg:min-h-0 lg:flex-1">
+        <div className="mb-3 min-w-0 text-white">
           <p className="truncate font-medium">{t('placeTitle', { scene: title })}</p>
           <p className="truncate text-xs text-white/70">{t('placeLead')}</p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={busy}
-          aria-label={t('close')}
-          className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"
-        >
-          <X size={20} aria-hidden="true" />
-        </button>
-      </div>
-
-      {/* the room on the left, the form beside it (owner, 2026-12-01: a form under the photo shrank the room and
-          covered the floor where the product goes); on a narrow screen the form goes under the room */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 lg:flex-row lg:overflow-hidden">
-        <div className="flex min-w-0 shrink-0 items-center justify-center lg:min-h-0 lg:flex-1 lg:shrink">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
           <div
             ref={stage}
             data-stage
@@ -412,7 +404,7 @@ export function PlaceProduct({
               src={src}
               alt={title}
               draggable={false}
-              className="block h-auto max-h-[60dvh] w-auto max-w-full lg:max-h-[calc(100dvh-6rem)]"
+              className="block h-auto max-h-[55dvh] w-auto max-w-full lg:max-h-[calc(100dvh-9.5rem)]"
             />
             {photo && (
               // eslint-disable-next-line @next/next/no-img-element -- the product's own photo (its shop's CDN or the API)
@@ -489,32 +481,151 @@ export function PlaceProduct({
               />
             ))}
           </div>
+          <div className="flex items-center gap-1 rounded-full bg-white/10 p-1 text-sm text-white">
+            <button
+              type="button"
+              onClick={() => setTurn((v) => (v + 90) % 360)}
+              className="flex h-9 items-center gap-1.5 rounded-full px-3.5 hover:bg-white/15"
+            >
+              <RotateCcw size={15} aria-hidden="true" />
+              {t('placeTurn')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCorners(START)}
+              className="flex h-9 items-center gap-1.5 rounded-full px-3.5 hover:bg-white/15"
+            >
+              <Undo2 size={15} aria-hidden="true" />
+              {t('placeReset')}
+            </button>
+          </div>
         </div>
+      </div>
 
-        <div className="shrink-0 lg:min-h-0 lg:w-[400px] lg:overflow-y-auto">
-          <div className="glass glass-strong grid gap-3 rounded-[28px] p-4">
-            <div className="grid grid-cols-2 items-end gap-3">
-              <div className="col-span-2">
-                <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
-                  {t('placeProduct')}
+      {/* the form: a panel the height of the screen, its fields scroll, "Place" always at its foot */}
+      <aside className="glass glass-strong mx-4 mb-4 flex shrink-0 flex-col rounded-[28px] lg:my-3 lg:mr-3 lg:ml-0 lg:w-[400px]">
+        <div className="flex justify-end px-3 pt-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label={t('close')}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-foreground"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto px-4 pt-2 pb-4">
+          <section className="grid gap-3">
+            <h3 className="px-3.5 text-xs font-medium tracking-wide text-muted uppercase">
+              {t('placeSecProduct')}
+            </h3>
+            <div>
+              <Select
+                ariaLabel={t('placeProduct')}
+                value={productId}
+                onChange={(id) => {
+                  setProductId(id);
+                  setPhotos([]);
+                  setPhoto(null);
+                  setPhotoSize(null);
+                  void loadPhotos(id);
+                }}
+                placeholder={t('placeProduct')}
+                searchable
+                searchPlaceholder={t('placeProductSearch')}
+                emptyText={t('placeNone')}
+                options={catalogue.map((c) => ({ value: c.id, label: c.title, hint: c.channel }))}
+              />
+            </div>
+            {productId && (
+              <div className="grid gap-2">
+                <span className="flex items-center gap-1.5 px-3.5 text-sm text-muted">
+                  {t('placePhoto')}
+                  <InfoTip text={t(withRefs ? 'placeRefsHint' : 'placePhotoHint')} />
+                  {withRefs && photos.length > 1 && (
+                    <span className="ml-auto text-xs">
+                      {t('placeRefs', { count: refsChosen, max: maxRefs })}
+                    </span>
+                  )}
                 </span>
-                <Select
-                  ariaLabel={t('placeProduct')}
-                  value={productId}
-                  onChange={(id) => {
-                    setProductId(id);
-                    setPhotos([]);
-                    setPhoto(null);
-                    setPhotoSize(null);
-                    void loadPhotos(id);
+                <div className="grid grid-cols-6 gap-2 px-1">
+                  {photos.map((p) => {
+                    const key = photoKey(p);
+                    const main = !!photo && photoKey(photo) === key;
+                    const ref = refs.includes(key);
+                    return (
+                      <div key={key} className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhoto(p);
+                            setPhotoSize(null);
+                          }}
+                          aria-pressed={main}
+                          className={`block aspect-square w-full overflow-hidden rounded-xl border-2 ${
+                            main ? 'border-accent' : ref ? 'border-line' : 'border-transparent'
+                          }`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element -- the product's own photo */}
+                          <img src={photoSrc(p)} alt="" className="h-full w-full object-cover" />
+                        </button>
+                        {withRefs && !main && (
+                          <button
+                            type="button"
+                            aria-label={t('placeRefToggle')}
+                            aria-pressed={ref}
+                            disabled={!ref && refsChosen >= maxRefs}
+                            onClick={() =>
+                              setRefs((r) => (ref ? r.filter((k) => k !== key) : [...r, key]))
+                            }
+                            className={`absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border shadow-sm ${
+                              ref
+                                ? 'border-accent bg-accent text-accent-foreground'
+                                : 'glass border-line text-transparent hover:text-muted'
+                            }`}
+                          >
+                            <Check size={12} strokeWidth={3} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {photos.length === 0 && (
+                    <span className="col-span-5 self-center px-1.5 text-xs text-muted">
+                      {t('placeNoPhotos')}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => file.current?.click()}
+                    aria-label={t('placeUpload')}
+                    title={t('placeUpload')}
+                    className="flex aspect-square w-full items-center justify-center rounded-xl border border-dashed border-line text-muted hover:text-foreground"
+                  >
+                    <ImagePlus size={18} aria-hidden="true" />
+                  </button>
+                </div>
+                <input
+                  ref={file}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void upload(f);
                   }}
-                  placeholder={t('placeProduct')}
-                  searchable
-                  searchPlaceholder={t('placeProductSearch')}
-                  emptyText={t('placeNone')}
-                  options={catalogue.map((c) => ({ value: c.id, label: c.title, hint: c.channel }))}
                 />
               </div>
+            )}
+          </section>
+
+          <section className="grid gap-3">
+            <h3 className="px-3.5 text-xs font-medium tracking-wide text-muted uppercase">
+              {t('placeSecSize')}
+            </h3>
+            <div className="grid grid-cols-2 items-end gap-3">
               <label className="block">
                 <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
                   {t('placeWidth')}
@@ -562,36 +673,13 @@ export function PlaceProduct({
                   onChange={(e) => setPile(digits(e.target.value))}
                 />
               </label>
-              {cloud && (
-                <div>
-                  <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
-                    {t('placeExecutor')}
-                    <InfoTip text={t('placeExecutorHint')} />
-                  </span>
-                  <Select
-                    ariaLabel={t('placeExecutor')}
-                    value={executor}
-                    onChange={(v) => setExecutor(v as 'cloud' | 'pc')}
-                    options={(['cloud', 'pc'] as const).map((v) => ({
-                      value: v,
-                      label: t(`executors.${v}`),
-                    }))}
-                  />
-                </div>
-              )}
-              <div>
-                <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
-                  {t('refineCount')}
-                </span>
-                <Select
-                  ariaLabel={t('refineCount')}
-                  value={count}
-                  onChange={setCount}
-                  options={['1', '2', '4'].map((v) => ({ value: v, label: v }))}
-                />
-              </div>
             </div>
+          </section>
 
+          <section className="grid gap-3">
+            <h3 className="px-3.5 text-xs font-medium tracking-wide text-muted uppercase">
+              {t('placeSecDetails')}
+            </h3>
             <div className="grid grid-cols-2 items-end gap-3">
               <div>
                 <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
@@ -635,123 +723,70 @@ export function PlaceProduct({
                 />
               </label>
             </div>
+          </section>
 
-            {productId && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="flex items-center gap-1.5 px-3.5 text-sm text-muted">
-                  {t('placePhoto')}
-                  <InfoTip text={t(withRefs ? 'placeRefsHint' : 'placePhotoHint')} />
-                </span>
-                {photos.map((p) => {
-                  const key = photoKey(p);
-                  const main = !!photo && photoKey(photo) === key;
-                  const ref = refs.includes(key);
-                  return (
-                    <div key={key} className="relative">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPhoto(p);
-                          setPhotoSize(null);
-                        }}
-                        aria-pressed={main}
-                        className={`block h-14 w-14 overflow-hidden rounded-xl border-2 ${
-                          main ? 'border-accent' : ref ? 'border-line' : 'border-transparent'
-                        }`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element -- the product's own photo */}
-                        <img src={photoSrc(p)} alt="" className="h-full w-full object-cover" />
-                      </button>
-                      {withRefs && !main && (
-                        <button
-                          type="button"
-                          aria-label={t('placeRefToggle')}
-                          aria-pressed={ref}
-                          disabled={!ref && refsChosen >= maxRefs}
-                          onClick={() =>
-                            setRefs((r) => (ref ? r.filter((k) => k !== key) : [...r, key]))
-                          }
-                          className={`absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border shadow-sm ${
-                            ref
-                              ? 'border-accent bg-accent text-accent-foreground'
-                              : 'glass border-line text-transparent hover:text-muted'
-                          }`}
-                        >
-                          <Check size={12} strokeWidth={3} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-                {withRefs && photos.length > 1 && (
-                  <span className="text-xs text-muted">
-                    {t('placeRefs', { count: refsChosen, max: maxRefs })}
+          <section className="grid gap-3">
+            <h3 className="px-3.5 text-xs font-medium tracking-wide text-muted uppercase">
+              {t('placeSecRun')}
+            </h3>
+            <div className="grid grid-cols-2 items-end gap-3">
+              {cloud && (
+                <div>
+                  <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
+                    {t('placeExecutor')}
+                    <InfoTip text={t('placeExecutorHint')} />
                   </span>
-                )}
-                {photos.length === 0 && (
-                  <span className="text-xs text-muted">{t('placeNoPhotos')}</span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => file.current?.click()}
-                  className="flex h-14 items-center gap-1.5 rounded-xl border border-dashed border-line px-3 text-sm text-muted hover:text-foreground"
-                >
-                  <ImagePlus size={16} aria-hidden="true" />
-                  {t('placeUpload')}
-                </button>
-                <input
-                  ref={file}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) void upload(f);
-                  }}
+                  <Select
+                    ariaLabel={t('placeExecutor')}
+                    value={executor}
+                    onChange={(v) => setExecutor(v as 'cloud' | 'pc')}
+                    options={(['cloud', 'pc'] as const).map((v) => ({
+                      value: v,
+                      label: t(`executors.${v}`),
+                    }))}
+                  />
+                </div>
+              )}
+              <div>
+                <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('refineCount')}
+                </span>
+                <Select
+                  ariaLabel={t('refineCount')}
+                  value={count}
+                  onChange={setCount}
+                  options={['1', '2', '4'].map((v) => ({ value: v, label: v }))}
                 />
               </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setTurn((v) => (v + 90) % 360)}
-                className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-foreground"
-              >
-                <RotateCcw size={15} aria-hidden="true" />
-                {t('placeTurn')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setCorners(START)}
-                className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-foreground"
-              >
-                <Undo2 size={15} aria-hidden="true" />
-                {t('placeReset')}
-              </button>
-              <span className="flex-1" />
-              {!ready && <span className="text-xs text-muted">{t('placeChoose')}</span>}
-              <button
-                type="button"
-                onClick={() => void submit()}
-                disabled={busy || !ready}
-                aria-busy={busy}
-                className="btn-primary flex w-auto items-center gap-2 px-5"
-              >
-                {busy && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
-
-                {t('placeSubmit')}
-              </button>
             </div>
-            {error && (
-              <p role="alert" className="px-3.5 text-xs text-rose-600 dark:text-rose-400">
-                {error}
-              </p>
+            {withRefs && (
+              <div className="flex items-center gap-1.5 px-3.5">
+                <Switch checked={sizeRetry} onChange={setSizeRetry} label={t('placeRetry')} />
+                <InfoTip text={t('placeRetryHint')} />
+              </div>
             )}
-          </div>
+          </section>
         </div>
-      </div>
+        <div className="grid gap-2 border-t border-line px-4 pt-3 pb-4">
+          {error ? (
+            <p role="alert" className="px-3.5 text-xs text-rose-600 dark:text-rose-400">
+              {error}
+            </p>
+          ) : (
+            !ready && <p className="px-3.5 text-xs text-muted">{t('placeChoose')}</p>
+          )}
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={busy || !ready}
+            aria-busy={busy}
+            className="btn-primary flex items-center justify-center gap-2"
+          >
+            {busy && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
+            {t('placeSubmit')}
+          </button>
+        </div>
+      </aside>
     </div>,
     document.body,
   );
