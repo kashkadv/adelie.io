@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { api, ApiError } from '@/lib/api';
 import { apiUrl } from '@/lib/auth-client';
+import { fitDepth, zoneShape } from '@/lib/zone-shape';
 import { InfoTip } from '../ui/info-tip';
 import { Switch } from '../ui/switch';
 import { Select } from '../ui/select';
@@ -332,6 +333,36 @@ export function PlaceProduct({
   const refsChosen = refs.filter((k) => !photo || k !== photoKey(photo)).length;
   const digits = (v: string) => v.replace(/[^\d]/g, '').slice(0, 3);
   const topEdge = (3 * (turn / 90)) % 4;
+
+  // The zone's true proportions against the product's (owner, 2026-12-01: "can I see whether the zone hits the size I
+  // typed?"). The side along the far edge is the product's side lying there - its photo turned as on the corners.
+  const zone = useMemo(() => {
+    const w = Number(width);
+    const l = Number(length);
+    if (!box || !photoSize || !cut || !w || !l) return null;
+    const long = Math.max(w, l);
+    const short = Math.min(w, l);
+    const across = cut.w * photoSize.w >= cut.h * photoSize.h ? long : short; // the photo's horizontal side
+    const down = across === long ? short : long;
+    const alongFar = topEdge % 2 === 0 ? across : down;
+    const depth = alongFar === across ? down : across;
+    const px = corners.map(([x, y]) => [x * box.w, y * box.h] as P);
+    const shape = zoneShape(px, box.w, box.h);
+    if (!shape) return null;
+    const productRatio = alongFar / depth;
+    return {
+      alongFar,
+      depth,
+      zoneDepth: Math.round(alongFar / shape.ratio),
+      ok: !shape.skewed && Math.abs(shape.ratio / productRatio - 1) <= 0.1,
+      skewed: shape.skewed,
+      measured: shape.measured,
+      fit: () => {
+        const fitted = fitDepth(px, box.w, box.h, productRatio);
+        if (fitted) setCorners(fitted.map(([x, y]) => [clamp(x / box.w), clamp(y / box.h)] as P));
+      },
+    };
+  }, [width, length, box, photoSize, cut, corners, topEdge]);
   const poly = corners.map(([x, y]) => `${x},${y}`).join(' ');
 
   // Where the fringe goes, drawn as strands on those edges (owner, 2026-11-30: "short / long edges" alone was a puzzle
@@ -481,23 +512,54 @@ export function PlaceProduct({
               />
             ))}
           </div>
-          <div className="flex items-center gap-1 rounded-full bg-white/10 p-1 text-sm text-white">
-            <button
-              type="button"
-              onClick={() => setTurn((v) => (v + 90) % 360)}
-              className="flex h-9 items-center gap-1.5 rounded-full px-3.5 hover:bg-white/15"
-            >
-              <RotateCcw size={15} aria-hidden="true" />
-              {t('placeTurn')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setCorners(START)}
-              className="flex h-9 items-center gap-1.5 rounded-full px-3.5 hover:bg-white/15"
-            >
-              <Undo2 size={15} aria-hidden="true" />
-              {t('placeReset')}
-            </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {zone && (
+              <div className="flex items-center gap-2 rounded-full bg-white/10 py-1 pr-1 pl-3.5 text-sm text-white">
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full ${zone.ok ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                />
+                <span>
+                  {zone.skewed
+                    ? t('placeZoneSkewed')
+                    : t('placeZone', { w: zone.alongFar, l: zone.zoneDepth })}
+                  <span className="text-white/60">
+                    {' · '}
+                    {t('placeZoneProduct', { w: zone.alongFar, l: zone.depth })}
+                  </span>
+                </span>
+                <InfoTip
+                  text={t(zone.measured ? 'placeZoneHintMeasured' : 'placeZoneHintEstimate')}
+                />
+                {!zone.ok && (
+                  <button
+                    type="button"
+                    onClick={zone.fit}
+                    className="flex h-8 items-center rounded-full bg-white/15 px-3 hover:bg-white/25"
+                  >
+                    {t('placeFit')}
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="flex items-center gap-1 rounded-full bg-white/10 p-1 text-sm text-white">
+              <button
+                type="button"
+                onClick={() => setTurn((v) => (v + 90) % 360)}
+                className="flex h-9 items-center gap-1.5 rounded-full px-3.5 hover:bg-white/15"
+              >
+                <RotateCcw size={15} aria-hidden="true" />
+                {t('placeTurn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCorners(START)}
+                className="flex h-9 items-center gap-1.5 rounded-full px-3.5 hover:bg-white/15"
+              >
+                <Undo2 size={15} aria-hidden="true" />
+                {t('placeReset')}
+              </button>
+            </div>
           </div>
         </div>
       </div>
