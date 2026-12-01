@@ -164,18 +164,18 @@ export function volumeText(baseMm: number, pileMm: number): string {
   return (
     `It is a thick, plush long-pile rug: its wool pile stands about ${cmText(pileMm)} high above the floor, full and ` +
     'fluffy, with deep shading between the strands and a soft shadow under the rug - it must look high and soft, ' +
-    'never flat. The zone is where its base lies; only the tips of the strands may reach a little past it.'
+    'never flat. The shape is where its base lies; only the tips of the strands may reach a little past it.'
   );
 }
 
 /**
- * The words for the model - the owner's pick (test 2026-12-01, the flower rug in the wood-floor room, Pro): ONE room
- * photo with the zone tinted magenta and the edge for the photo's top in cyan; the model lays the rug over the zone and
- * removes the tint and the line itself. Earlier: a clean room, the room with an outline and a mock-up with the photo
- * pasted in - the model kept the size best but reused the pasted pixels (a flat "sticker" with a white rim), and now
- * and then copied the outline into the frame. With the tint no lines were left in 4 of 4 frames and the rug was really
- * drawn; the size held in about half of them - the server checks it and asks once more (`footprint`).
- * Images: 1 the room with the tinted zone, 2 the main photo, 3.. close-ups (optional).
+ * The words for the model (owner's pick, test 2026-12-01, a 70x150 runner beside the sofa, Pro): image 1 the clean
+ * room to edit, image 2 the same room with the zone filled SOLID magenta - the footprint - and the photo's top edge in
+ * cyan, image 3 the product. The runner lay along the zone, fringe on the short ends, 1 of 2 exactly and 1 a little
+ * wider; the tinted zone (one photo) had laid the same runner twice as large, across, in the middle of the room. A
+ * mock-up with the photo pasted in held the size too, but the model reused its pixels (a flat "sticker"); a solid
+ * shape gives the footprint with nothing to copy.
+ * Images: 1 the room, 2 the map, 3 the main photo, 4.. close-ups (optional).
  */
 export function placementPrompt(p: PromptInput): string {
   const long = Math.max(p.widthCm, p.lengthCm);
@@ -186,24 +186,24 @@ export function placementPrompt(p: PromptInput): string {
     fringed.length === 0
       ? 'It has no fringe.'
       : `It has a fringe about ${p.fringeCm} cm long ONLY on its two ${p.fringe === 'short' ? 'short ends' : 'long edges'} ` +
-        `(${fringed.map((e) => EDGE_WORDS[photoEdgeOnArea(e, p.turn)]).join(' and ')} of the zone); the other two edges are plain.`;
+        `(${fringed.map((e) => EDGE_WORDS[photoEdgeOnArea(e, p.turn)]).join(' and ')} of the shape); the other two edges are plain.`;
   return [
-    'Edit image 1, a room photo where a zone of the floor is tinted magenta. Put the handmade wool rug of image 2 on',
-    "the floor so that it covers EXACTLY the tinted zone: the zone's four corners are the rug's four corners. The rug",
-    `is ${short} x ${long} cm, which is exactly the size of that zone in this room; do not make it larger, smaller, or`,
-    'move it. The cyan line marks the edge where the top of image 2 goes.',
+    'Edit image 1 (a room photo). Put the handmade wool rug shown in image 3 on the floor so that it lies EXACTLY where',
+    "the solid magenta shape is in image 2: the magenta shape is the rug's exact footprint - its four corners are the",
+    `rug's four corners. The rug is ${short} x ${long} cm, which is exactly the size of that shape in this room. Do not`,
+    'make it larger, wider, smaller, do not rotate or move it. The cyan line in image 2 is where the top edge of image 3',
+    'goes.',
     refs === 1
-      ? 'Image 3 is a close-up of the same rug, for its texture only.'
+      ? 'Image 4 is a close-up of the same rug, for its texture only.'
       : refs > 1
-        ? `Images 3-${2 + refs} are close-ups of the same rug, for its texture only.`
+        ? `Images 4-${3 + refs} are close-ups of the same rug, for its texture only.`
         : '',
-    'Keep the rug identical to image 2: the same drawing - every shape in the same place, size and colour - and the',
-    'same wool texture and colours.',
+    "Keep the rug's pattern and colours identical to image 3: every shape in the same place, size and colour.",
     volumeText(p.baseMm, p.pileMm),
     fringeText,
     p.notesEn,
-    'Then remove the tint and the cyan line completely: in the result there is no tint, no coloured lines and no marks',
-    'at all. Keep everything else in the room unchanged.',
+    'Image 2 is only a map for you: the result must contain no magenta, no coloured lines and no marks. Keep',
+    'everything else in image 1 unchanged.',
   ]
     .filter(Boolean)
     .join(' ');

@@ -30,10 +30,10 @@ const fromRaw = (r: Raw) =>
   sharp(r.data, { raw: { width: r.width, height: r.height, channels: 3 } });
 
 /**
- * The photo the model edits: the room with the zone tinted magenta and the edge for the photo's top in cyan (the
- * owner's pick, 2026-12-01). The model lays the rug over the zone and removes the tint and the line itself.
+ * The map for the model: the room with the zone filled solid magenta (the rug's exact footprint) and the edge for the
+ * photo's top in cyan - owner's pick of 2026-12-01 (see placementPrompt). Sent beside the clean room, never edited.
  */
-export async function tintedZone(scene: Buffer, corners: Pt[], topEdge: number) {
+export async function silhouetteMap(scene: Buffer, corners: Pt[], topEdge: number) {
   const meta = await sharp(scene).metadata();
   const w = meta.width!;
   const h = meta.height!;
@@ -41,7 +41,7 @@ export async function tintedZone(scene: Buffer, corners: Pt[], topEdge: number) 
   const stroke = Math.max(3, Math.round(w / 350));
   const [a, b] = [px[topEdge]!, px[(topEdge + 1) % 4]!];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-<polygon points="${px.map((p) => p.join(',')).join(' ')}" fill="#ff00ff" fill-opacity="0.27"/>
+<polygon points="${px.map((p) => p.join(',')).join(' ')}" fill="#ff00ff"/>
 <line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#00ffff" stroke-width="${stroke * 2}"/>
 </svg>`;
   return sharp(scene)
@@ -355,7 +355,7 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
       .toBuffer();
   const refIds = (p.refAssetIds ?? []).slice(0, MAX_REFS);
   const [zone, box, photo, refs] = await Promise.all([
-    tintedZone(scene, corners, topEdge),
+    silhouetteMap(scene, corners, topEdge),
     productBox(photoFile),
     asPhoto(photoFile),
     Promise.all(refIds.map(async (id) => asPhoto(await fileOf(db, job.projectId, id)))),
@@ -376,7 +376,8 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
   });
   const aspect = nearestAspect(meta.width!, meta.height!);
   // the room with the tinted zone is the photo to edit (see placementPrompt)
-  const parts = [part(zone), part(photo), ...refs.map(part), { text: prompt }];
+  // the clean room to edit, the map with the footprint, the product (see placementPrompt)
+  const parts = [part(scene), part(zone), part(photo), ...refs.map(part), { text: prompt }];
 
   const count = Math.max(1, Math.min(4, Number(p.count) || 1));
   /** One request, logged in ai_run; null when the budget is spent (the job is failed then). */

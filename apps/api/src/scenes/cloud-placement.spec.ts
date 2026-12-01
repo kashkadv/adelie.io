@@ -68,28 +68,26 @@ describe('placementPrompt', () => {
     refs: 0,
   };
 
-  it('is an edit of the room with the tinted zone, the zone the rug and its size', () => {
+  it('is an edit of the room by the solid footprint on the map, its size', () => {
     const p = placementPrompt(base);
-    expect(
-      p.startsWith('Edit image 1, a room photo where a zone of the floor is tinted magenta.'),
-    ).toBe(true);
-    expect(p).toContain("the zone's four corners are the rug's four corners");
-    expect(p).toContain('200 x 220 cm, which is exactly the size of that zone');
-    expect(p).toContain('the top of image 2');
-    expect(p).toContain('remove the tint and the cyan line completely');
+    expect(p.startsWith('Edit image 1 (a room photo).')).toBe(true);
+    expect(p).toContain("the magenta shape is the rug's exact footprint");
+    expect(p).toContain('200 x 220 cm, which is exactly the size of that shape');
+    expect(p).toContain('top edge of image 3');
+    expect(p).toContain('no magenta, no coloured lines');
     expect(p).toContain('no fringe');
     expect(p).not.toContain('close-up');
   });
 
   it('names the close-ups after the main photo', () => {
-    expect(placementPrompt({ ...base, refs: 1 })).toContain('Image 3 is a close-up');
-    expect(placementPrompt({ ...base, refs: 2 })).toContain('Images 3-4 are close-ups');
+    expect(placementPrompt({ ...base, refs: 1 })).toContain('Image 4 is a close-up');
+    expect(placementPrompt({ ...base, refs: 2 })).toContain('Images 4-5 are close-ups');
   });
 
-  it('names the fringed edges of the zone', () => {
+  it('names the fringed edges of the shape', () => {
     const p = placementPrompt({ ...base, fringe: 'short', fringeCm: 6, turn: 90 });
     expect(p).toContain('ONLY on its two short ends');
-    expect(p).toContain('the left edge and the right edge of the zone');
+    expect(p).toContain('the left edge and the right edge of the shape');
   });
 });
 

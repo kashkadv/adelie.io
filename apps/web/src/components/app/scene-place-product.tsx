@@ -512,8 +512,8 @@ export function PlaceProduct({
                     y1={vp[1]}
                     x2={x}
                     y2={y}
-                    stroke="white"
-                    strokeOpacity={0.35}
+                    stroke="#ef4444"
+                    strokeOpacity={0.75}
                     strokeWidth={1}
                     vectorEffect="non-scaling-stroke"
                     pointerEvents="none"
