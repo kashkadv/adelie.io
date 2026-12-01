@@ -2,19 +2,17 @@ import { readFile } from 'node:fs/promises';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import sharp, { type Sharp } from 'sharp';
 import { Prisma, type PrismaClient } from '@adelie/db';
-import { assetFile, saveAsset } from '../assets/storage.js';
+import { assetFile } from '../assets/storage.js';
 import { config } from '../config.js';
 import { PrismaService } from '../prisma.service.js';
 import {
   applyHomography,
   homography,
   imageCostMicros,
-  insidePolygon,
   nearestAspect,
   photoCornersOnArea,
   photoEdgeOnArea,
   placementPrompt,
-  polygonArea,
   readGeminiImage,
   EDGES,
   MAX_REFS,
@@ -32,7 +30,10 @@ const raw3 = async (img: Sharp): Promise<Raw> => {
 const fromRaw = (r: Raw) =>
   sharp(r.data, { raw: { width: r.width, height: r.height, channels: 3 } });
 
-/** The scene with the area outlined in red and the edge for the photo's top in blue (the model's map). */
+/**
+ * The scene with the area outlined in magenta and the edge for the photo's top in cyan (the model's map): colours no
+ * rug has, so whatever of them the model copies into the frame is found and taken out (`cleanLines`).
+ */
 export async function guideImage(scene: Buffer, corners: Pt[], topEdge: number) {
   const meta = await sharp(scene).metadata();
   const w = meta.width!;
@@ -41,8 +42,8 @@ export async function guideImage(scene: Buffer, corners: Pt[], topEdge: number) 
   const stroke = Math.max(3, Math.round(w / 350));
   const [a, b] = [px[topEdge]!, px[(topEdge + 1) % 4]!];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-<polygon points="${px.map((p) => p.join(',')).join(' ')}" fill="none" stroke="#ff2828" stroke-width="${stroke}"/>
-<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#2878ff" stroke-width="${stroke * 2}"/>
+<polygon points="${px.map((p) => p.join(',')).join(' ')}" fill="none" stroke="#ff00ff" stroke-width="${stroke}"/>
+<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#00ffff" stroke-width="${stroke * 2}"/>
 </svg>`;
   return sharp(scene)
     .composite([{ input: Buffer.from(svg) }])
@@ -140,122 +141,52 @@ export async function mockupImage(
   };
 }
 
-/** A square max (dilate) or min (erode) filter of radius r on a 0/1 mask, separable. */
-function morph(m: Uint8Array, w: number, h: number, r: number, max: boolean): Uint8Array {
-  const pass = (src: Uint8Array, horizontal: boolean) => {
-    const out = new Uint8Array(src.length);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        let v = max ? 0 : 1;
-        for (let d = -r; d <= r; d++) {
-          const xx = horizontal ? x + d : x;
-          const yy = horizontal ? y : y + d;
-          const s = xx < 0 || yy < 0 || xx >= w || yy >= h ? 0 : src[yy * w + xx]!;
-          v = max ? Math.max(v, s) : Math.min(v, s);
-        }
-        out[y * w + x] = v;
-      }
-    }
-    return out;
-  };
-  return pass(pass(m, true), false);
-}
-
-/** The 4-connected blobs of a 0/1 mask that have a pixel where `keep(x, y)` holds (the product's area). */
-function blobsTouching(
-  m: Uint8Array,
-  w: number,
-  h: number,
-  keep: (x: number, y: number) => boolean,
-): Uint8Array {
-  const label = new Int32Array(m.length);
-  const kept = new Set<number>();
-  let next = 0;
-  const stack: number[] = [];
-  for (let i = 0; i < m.length; i++) {
-    if (!m[i] || label[i]) continue;
-    next++;
-    stack.push(i);
-    label[i] = next;
-    while (stack.length) {
-      const j = stack.pop()!;
-      const x = j % w;
-      const y = (j - x) / w;
-      if (keep(x, y)) kept.add(next);
-      for (const k of [
-        x > 0 ? j - 1 : -1,
-        x < w - 1 ? j + 1 : -1,
-        y > 0 ? j - w : -1,
-        y < h - 1 ? j + w : -1,
-      ]) {
-        if (k >= 0 && m[k] && !label[k]) {
-          label[k] = next;
-          stack.push(k);
-        }
-      }
-    }
-  }
-  return Uint8Array.from(label, (l) => (l && kept.has(l) ? 1 : 0));
-}
-
 /**
- * The room stays the scene's, pixel for pixel: only the product and its shadow come from the model's frame - where the
- * two differ once blurred (fine re-drawn detail does not count), the blobs that touch the area, grown, soft-edged.
- * Tested 2026-12-01: the model re-draws stones, books and leaves, but not the composition or the colour. It may lay
- * the product wider than the area (it straightens a quad that is no rectangle in perspective): a first version kept
- * only 1.6× the area and cut such a product with a straight blurred edge (owner: "soap on the left edge").
+ * The map's lines out of the model's frame: the model sometimes copies the outline (tested 2026-12-01 - Nano Banana 2
+ * drew its own larger outline, Pro a cyan line along the far edge). Pixels near pure magenta or cyan, a little grown,
+ * take the scene's pixels there (the room is the same; the model only re-draws fine detail). The frame stays the
+ * model's otherwise, at its own size - the owner does not mind the slightly re-drawn room (2026-12-01), and putting the
+ * scene back around the product left a blurred edge and pale patches.
  */
-export async function keepRoom(scene: Buffer, generated: Buffer, corners: Pt[]) {
-  const room = await raw3(sharp(scene));
-  const { width: W, height: H } = room;
-  const gen = await raw3(sharp(generated).resize(W, H, { fit: 'fill' }));
-  const f = 4;
-  const w = Math.max(1, Math.round(W / f));
-  const h = Math.max(1, Math.round(H / f));
-  const small = (r: Raw) => raw3(fromRaw(r).resize(w, h, { fit: 'fill' }).blur(1.5));
-  const [a, b] = await Promise.all([small(room), small(gen)]);
-  const area = corners.map(([x, y]) => [x * w, y * h] as Pt);
-  let m: Uint8Array = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      const d =
-        (Math.abs(a.data[i * 3]! - b.data[i * 3]!) +
-          Math.abs(a.data[i * 3 + 1]! - b.data[i * 3 + 1]!) +
-          Math.abs(a.data[i * 3 + 2]! - b.data[i * 3 + 2]!)) /
-        3;
-      // 8 of 255 after blur: the product and its shadow; the model's re-drawn fine detail stays below
-      m[i] = d > 8 ? 1 : 0;
+export async function cleanLines(scene: Buffer, generated: Buffer) {
+  const gen = await raw3(sharp(generated));
+  const { width: W, height: H } = gen;
+  const room = await raw3(sharp(scene).resize(W, H, { fit: 'fill' }));
+  const hit = new Uint8Array(W * H);
+  let found = 0;
+  for (let i = 0; i < W * H; i++) {
+    const [r, g, b] = [gen.data[i * 3]!, gen.data[i * 3 + 1]!, gen.data[i * 3 + 2]!];
+    const magenta = r > 190 && b > 190 && g < 90;
+    const cyan = g > 190 && b > 190 && r < 90;
+    if (magenta || cyan) {
+      hit[i] = 1;
+      found++;
     }
   }
-  m = blobsTouching(morph(morph(m, w, h, 2, true), w, h, 2, false), w, h, (x, y) =>
-    insidePolygon(area, x + 0.5, y + 0.5),
-  );
-  // grown a little more: the soft shadow under a thick product's edges stays the model's
-  m = morph(m, w, h, 3, true);
-  const kept = m.reduce((s, v) => s + v, 0) / (w * h);
-  const areaShare = polygonArea(corners);
-  // the model did not put the product where asked (or nothing differs): the frame as the model made it
-  if (kept < areaShare * 0.25) return { image: generated, restored: false };
-  const alpha = await sharp(Buffer.from(Uint8Array.from(m, (v) => v * 255)), {
-    raw: { width: w, height: h, channels: 1 },
-  })
-    .resize(W, H, { fit: 'fill' })
-    .blur(Math.max(1, W / 500))
-    // sharp hands a one-channel image back as three channels unless told
-    .extractChannel(0)
-    .raw()
-    .toBuffer();
-  const out = Buffer.alloc(W * H * 3);
-  for (let i = 0; i < W * H; i++) {
-    const k = alpha[i]! / 255;
-    for (let c = 0; c < 3; c++) {
-      out[i * 3 + c] = Math.round(room.data[i * 3 + c]! * (1 - k) + gen.data[i * 3 + c]! * k);
+  // a few stray pixels are a product's own colour, not a line
+  if (found < W * 0.5) return { image: generated, cleaned: false };
+  const r = Math.max(2, Math.round(W / 600));
+  const grown = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!hit[y * W + x]) continue;
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < W && yy < H) grown[yy * W + xx] = 1;
+        }
     }
+  const out = Buffer.from(gen.data);
+  for (let i = 0; i < W * H; i++) {
+    if (!grown[i]) continue;
+    out[i * 3] = room.data[i * 3]!;
+    out[i * 3 + 1] = room.data[i * 3 + 1]!;
+    out[i * 3 + 2] = room.data[i * 3 + 2]!;
   }
   return {
     image: await fromRaw({ data: out, width: W, height: H }).jpeg({ quality: 93 }).toBuffer(),
-    restored: true,
+    cleaned: true,
   };
 }
 
@@ -456,28 +387,12 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
     });
     if (!answer.ok) return fail(`Nano Banana: ${answer.error}`);
     await progress(Math.round((100 * (n - 0.3)) / count), 'uploading');
-    // the model's own frame is kept too: to see what it did when a shot looks wrong (owner, 2026-12-01)
-    const raw = await saveAsset(db, {
-      workspaceId: job.workspaceId,
-      projectId: job.projectId,
-      role: 'product_shot_raw',
-      origin: 'generated',
-      mime: 'image/jpeg',
-      data: await sharp(answer.data).jpeg({ quality: 92 }).toBuffer(),
-      recipe: { jobId, number: n, model: img.model },
-    });
-    const kept = await keepRoom(scene, answer.data, corners);
+    const shot = await cleanLines(scene, answer.data);
     await recordShot(db, job, {
-      data: kept.image,
+      data: shot.image,
       mime: 'image/jpeg',
       number: n,
-      meta: {
-        executor: 'cloud',
-        model: img.model,
-        roomRestored: kept.restored,
-        rawAssetId: raw.id,
-        prompt,
-      },
+      meta: { executor: 'cloud', model: img.model, linesCleaned: shot.cleaned, prompt },
     });
   }
   await db.gpuJob.update({

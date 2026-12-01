@@ -124,10 +124,12 @@ describe('readGeminiImage', () => {
 });
 
 describe('volumeText', () => {
-  it('tells the base and the pile apart, the overhang kept short', () => {
+  it('tells the base and the pile apart; a long pile high, only its tips past the outline', () => {
     expect(volumeText(4, 0)).toContain('flat weave');
     expect(volumeText(10, 0)).toContain('edges stand a little above the floor');
     expect(volumeText(5, 10)).toContain('short dense pile');
-    expect(volumeText(5, 60)).toContain('hang over the edges by a few centimetres only');
+    const gunia = volumeText(5, 150);
+    expect(gunia).toContain('stands about 15 cm high');
+    expect(gunia).toContain('only the tips of the strands may reach a little past it');
   });
 });

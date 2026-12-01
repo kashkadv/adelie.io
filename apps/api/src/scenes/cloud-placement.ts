@@ -57,25 +57,6 @@ export function applyHomography(h: number[], x: number, y: number): Pt {
   return [(h[0]! * x + h[1]! * y + h[2]!) / w, (h[3]! * x + h[4]! * y + h[5]!) / w];
 }
 
-export function insidePolygon(poly: Pt[], x: number, y: number): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i]!;
-    const [xj, yj] = poly[j]!;
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-export const polygonArea = (p: Pt[]) =>
-  0.5 *
-  Math.abs(
-    p.reduce((s, [x, y], i) => {
-      const [nx, ny] = p[(i + 1) % p.length]!;
-      return s + x * ny - nx * y;
-    }, 0),
-  );
-
 /** The aspect ratios Nano Banana makes; the frame is asked in the one nearest to the scene's. */
 export const ASPECTS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 
@@ -116,10 +97,13 @@ export interface PromptInput {
 /** Extra product photos per request: with the main photo, the room, the map and the mock-up - within Gemini's 14. */
 export const MAX_REFS = 5;
 
+const cmText = (mm: number) => `${Math.round(mm / 5) / 2} cm`;
+
 /**
  * How thick it looks - the base and the pile apart (owner, 2026-12-01: "two parts - the base's thickness and the pile's
- * height"). Said as what is seen, not as millimetres the model takes literally; strands overhang "a few centimetres
- * only" - a long free description of volume made the model lay a large hero rug wherever it liked.
+ * height"). The pile's height is told apart from the footprint (test 2026-12-01, the owner's pick "b"): "a few
+ * centimetres of overhang only" made it flat, a free description of volume made the model lay it wider; high and
+ * plush, with only the strands' tips past the outline, kept both.
  */
 export function volumeText(baseMm: number, pileMm: number): string {
   const base = baseMm >= 8 ? ' Its edges stand a little above the floor.' : '';
@@ -128,8 +112,9 @@ export function volumeText(baseMm: number, pileMm: number): string {
   if (pileMm < 20)
     return `It has a short dense pile: a soft surface with a little depth and a soft shadow under its edges.${base}`;
   return (
-    'It is a long-pile rug: its wool strands rise above the floor and hang over the edges by a few centimetres ' +
-    'only, with a soft shadow under them.'
+    `It is a thick, plush long-pile rug: its wool pile stands about ${cmText(pileMm)} high above the floor, full and ` +
+    'fluffy, with deep shading between the strands and a soft shadow under the rug - it must look high and soft, ' +
+    'never flat. The outline is where its base lies; only the tips of the strands may reach a little past it.'
   );
 }
 
@@ -153,10 +138,10 @@ export function placementPrompt(p: PromptInput): string {
         `(${fringed.map((e) => EDGE_WORDS[photoEdgeOnArea(e, p.turn)]).join(' and ')} of the outline); the other two edges are plain.`;
   return [
     'Edit image 1 (a room photo). Put the handmade wool rug shown in image 4 on the floor so that it lies EXACTLY',
-    "inside the red outline drawn in image 2: the outline is the rug's footprint - its four corners are the rug's",
+    "inside the magenta outline drawn in image 2: the outline is the rug's footprint - its four corners are the rug's",
     `four corners. The rug is ${short} x ${long} cm, which is exactly the size of that outline in this room. Do not`,
     'make it larger, smaller, or move it. Image 3 shows the same footprint with the flat rug photo pasted in: match',
-    'that position, size and perspective exactly. The blue line in image 2 is where the top edge of image 4 goes.',
+    'that position, size and perspective exactly. The cyan line in image 2 is where the top edge of image 4 goes.',
     refs === 1
       ? 'Image 5 is a close-up of the same rug, for its texture only.'
       : refs > 1
@@ -165,7 +150,8 @@ export function placementPrompt(p: PromptInput): string {
     volumeText(p.baseMm, p.pileMm),
     fringeText,
     p.notesEn,
-    'Keep everything else in image 1 unchanged, and draw no lines.',
+    'Image 2 is only a map for you: the result must contain no outline, no coloured lines and no marks of any kind.',
+    'Keep everything else in image 1 unchanged.',
   ]
     .filter(Boolean)
     .join(' ');

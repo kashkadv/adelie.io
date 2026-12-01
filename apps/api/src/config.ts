@@ -86,10 +86,12 @@ export const config = {
   image: process.env['GEMINI_API_KEY']
     ? {
         apiKey: process.env['GEMINI_API_KEY'],
-        model: process.env['IMAGE_MODEL'] || 'gemini-3.1-flash-image',
+        // Nano Banana Pro: of three models it kept the owner's outline best (2 of 2, test 2026-12-01)
+        model: process.env['IMAGE_MODEL'] || 'gemini-3-pro-image',
         price: {
-          input: Number(process.env['IMAGE_PRICE_INPUT'] ?? 0.5),
-          output: Number(process.env['IMAGE_PRICE_OUTPUT'] ?? 60),
+          // Pro's Gemini API prices: $2 / 1M input, $120 / 1M image output (≈ $0.134 a 2K frame)
+          input: Number(process.env['IMAGE_PRICE_INPUT'] ?? 2),
+          output: Number(process.env['IMAGE_PRICE_OUTPUT'] ?? 120),
         },
         monthlyLimitUsd: Number(process.env['IMAGE_MONTHLY_LIMIT_USD'] ?? 10),
       }

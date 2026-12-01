@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { keepRoom, productBox } from './cloud-placer.service.js';
+import { cleanLines, productBox } from './cloud-placer.service.js';
 
 const W = 400;
 const H = 300;
@@ -11,32 +11,37 @@ const grey = (noise: number) =>
     .png()
     .toBuffer();
 
-describe('keepRoom', () => {
-  it('keeps the whole product even when the model laid it wider than the area', async () => {
+describe('cleanLines', () => {
+  it("takes the map's copied lines out, the scene's pixels there", async () => {
     const scene = await grey(5);
-    // the model's frame: the room re-drawn a little (other noise) and a light rug far past the area on the left
+    const line = await sharp({
+      create: { width: 300, height: 4, channels: 3, background: { r: 255, g: 0, b: 255 } },
+    })
+      .png()
+      .toBuffer();
     const rug = await sharp({
-      create: { width: 300, height: 80, channels: 3, background: { r: 235, g: 230, b: 220 } },
+      create: { width: 200, height: 60, channels: 3, background: { r: 235, g: 230, b: 220 } },
     })
       .png()
       .toBuffer();
     const generated = await sharp(await grey(9))
-      .composite([{ input: rug, left: 40, top: 200 }])
+      .composite([
+        { input: rug, left: 100, top: 200 },
+        { input: line, left: 50, top: 190 },
+      ])
       .png()
       .toBuffer();
-    const area: [number, number][] = [
-      [0.55, 0.68],
-      [0.85, 0.68],
-      [0.85, 0.92],
-      [0.55, 0.92],
-    ];
-    const out = await keepRoom(scene, generated, area);
-    expect(out.restored).toBe(true);
+    const out = await cleanLines(scene, generated);
+    expect(out.cleaned).toBe(true);
     const { data } = await sharp(out.image).raw().toBuffer({ resolveWithObject: true });
-    const px = (x: number, y: number) => data[(y * W + x) * 3]!;
-    expect(px(60, 240)).toBeGreaterThan(200); // the rug's far left, 2x the area away: kept
-    expect(px(200, 240)).toBeGreaterThan(200);
-    expect(px(60, 60)).toBeLessThan(140); // the room above: the scene's
+    const at = (x: number, y: number) => [...data.subarray((y * W + x) * 3, (y * W + x) * 3 + 3)];
+    expect(at(200, 191)[1]).toBeGreaterThan(90); // no magenta left where the line was
+    expect(at(200, 230)[0]).toBeGreaterThan(200); // the rug stays the model's
+  });
+
+  it('leaves a frame without lines as it is', async () => {
+    const generated = await grey(9);
+    expect((await cleanLines(await grey(5), generated)).cleaned).toBe(false);
   });
 });
 
