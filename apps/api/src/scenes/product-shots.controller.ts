@@ -1,4 +1,4 @@
-import { unlink } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import {
   BadRequestException,
   Body,
@@ -26,7 +26,7 @@ import {
 } from '../workspaces/workspace-access.guard.js';
 import { config } from '../config.js';
 import { MAX_REFS } from './cloud-placement.js';
-import { CloudPlacerService } from './cloud-placer.service.js';
+import { CloudPlacerService, productBox } from './cloud-placer.service.js';
 import { parsePlacement, productPhotos } from './product-shot.js';
 import { improveRefineRequest } from './refine-request.js';
 import { seedsFor } from './scenes.js';
@@ -205,6 +205,32 @@ export class ProductShotsController {
       recipe: { productId: product.id, url },
     });
     return asset.id;
+  }
+
+  /**
+   * Where the product is on the chosen photo (its backdrop trimmed off), as shares of the photo: the editor lays exactly
+   * that part on the corners, as the cloud's mock-up does (ADR-0044). The photo is fetched into the library once.
+   */
+  @Post('products/:id/photo-box')
+  @WorkspaceRoles(...CONNECT_ROLES)
+  async photoBox(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: Record<string, unknown> | undefined,
+    @Req() request: Ctx,
+  ) {
+    const ctx = request.workspace;
+    await this.project(ctx, projectId);
+    const product = await this.product(ctx, projectId, id);
+    const assetId = await this.photoAsset(ctx, projectId, product, body?.['photo']);
+    const asset = await this.prisma.client.asset.findUniqueOrThrow({
+      where: { id: assetId },
+      select: { path: true },
+    });
+    const file = assetFile(asset.path);
+    if (!file) throw new NotFoundException();
+    const { width: _w, height: _h, ...box } = await productBox(await readFile(file));
+    return { box };
   }
 
   /** Queues the PC: the product on the scene's floor at its real size, `count` variants. */

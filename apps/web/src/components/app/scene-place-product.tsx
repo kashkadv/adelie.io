@@ -76,6 +76,15 @@ export function PlaceProduct({
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [photoSize, setPhotoSize] = useState<{ w: number; h: number } | null>(null);
+  /**
+   * Where the product is on the photo (its backdrop trimmed off by the server), as shares: only that part lies on the
+   * corners, as in the mock-up the model gets (owner, 2026-12-01: the whole photo with its white backdrop was shown,
+   * so the corners went round the backdrop and the product came out larger).
+   */
+  const [cutOf, setCutOf] = useState<{
+    key: string;
+    box: { x: number; y: number; w: number; h: number };
+  } | null>(null);
   const [width, setWidth] = useState('');
   const [length, setLength] = useState('');
   const [baseMm, setBaseMm] = useState('5');
@@ -158,18 +167,42 @@ export function PlaceProduct({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose, busy]);
 
+  useEffect(() => {
+    if (!productId || !photo) return;
+    let cancelled = false;
+    const key = photoKey(photo);
+    api<{ box: { x: number; y: number; w: number; h: number } }>(
+      `${base}/products/${productId}/photo-box`,
+      { method: 'POST', json: { photo } },
+    ).then(
+      (r) => !cancelled && setCutOf({ key, box: r.box }),
+      // without the server's answer the whole photo, as before
+      () => !cancelled && setCutOf({ key, box: { x: 0, y: 0, w: 1, h: 1 } }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [base, productId, photo]);
+
+  // the box of the photo shown now (a box of the previous photo does not count)
+  const cut = photo && cutOf?.key === photoKey(photo) ? cutOf.box : null;
+
   const photoSrc = (p: Photo) => ('url' in p ? p.url : `${apiUrl}${base}/assets/${p.assetId}`);
 
-  // The photo in perspective on the 4 corners: its top edge is the far edge; each turn moves its corners one place on
-  // (as the PC turns it: counter-clockwise).
+  // The product (its part of the photo) in perspective on the 4 corners: its top edge is the far edge; each turn moves
+  // its corners one place on (as the PC turns it: counter-clockwise).
   const transform = useMemo(() => {
-    if (!box || !photoSize) return null;
+    if (!box || !photoSize || !cut) return null;
     const k = turn / 90;
+    const x0 = cut.x * photoSize.w;
+    const y0 = cut.y * photoSize.h;
+    const x1 = (cut.x + cut.w) * photoSize.w;
+    const y1 = (cut.y + cut.h) * photoSize.h;
     const src: P[] = [
-      [0, 0],
-      [photoSize.w, 0],
-      [photoSize.w, photoSize.h],
-      [0, photoSize.h],
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
     ];
     const dst = src.map((_, i) => {
       const [x, y] = corners[(i + 3 * k) % 4]!;
@@ -187,8 +220,12 @@ export function PlaceProduct({
       number,
       number,
     ];
-    return `matrix3d(${a},${d},0,${g},${b},${e},0,${i},0,0,1,0,${c},${f},0,1)`;
-  }, [box, photoSize, corners, turn]);
+    return {
+      transform: `matrix3d(${a},${d},0,${g},${b},${e},0,${i},0,0,1,0,${c},${f},0,1)`,
+      // the backdrop around the product is not shown
+      clipPath: `inset(${y0}px ${photoSize.w - x1}px ${photoSize.h - y1}px ${x0}px)`,
+    };
+  }, [box, photoSize, cut, corners, turn]);
 
   /** The pointer as shares of the stage (the element marked data-stage around the target). */
   const at = (e: PointerEvent<Element>): P => {
@@ -290,6 +327,7 @@ export function PlaceProduct({
   const withRefs = cloud && executor === 'cloud';
   const refsChosen = refs.filter((k) => !photo || k !== photoKey(photo)).length;
   const digits = (v: string) => v.replace(/[^\d]/g, '').slice(0, 3);
+  const topEdge = (3 * (turn / 90)) % 4;
   const poly = corners.map(([x, y]) => `${x},${y}`).join(' ');
 
   // Where the fringe goes, drawn as strands on those edges (owner, 2026-11-30: "short / long edges" alone was a puzzle
@@ -301,7 +339,9 @@ export function PlaceProduct({
     const w = Number(width);
     const l = Number(length);
     if (!cm || !w || !l) return [];
-    const longAcross = photoSize.w >= photoSize.h;
+    // the product's own sides (not the backdrop's) decide which are long
+    const c = cut ?? { w: 1, h: 1 };
+    const longAcross = c.w * photoSize.w >= c.h * photoSize.h;
     const photoEdges = (fringe === 'long') === longAcross ? [0, 2] : [1, 3];
     const edgeCm = fringe === 'long' ? Math.max(w, l) : Math.min(w, l);
     const px = corners.map(([x, y]) => [x * box.w, y * box.h] as P);
@@ -330,7 +370,7 @@ export function PlaceProduct({
       }
     }
     return out;
-  }, [fringe, fringeCm, width, length, box, photoSize, corners, turn]);
+  }, [fringe, fringeCm, width, length, box, photoSize, cut, corners, turn]);
 
   return createPortal(
     <div
@@ -390,7 +430,7 @@ export function PlaceProduct({
                 className="pointer-events-none absolute top-0 left-0 max-w-none origin-top-left opacity-80"
                 style={
                   transform && photoSize
-                    ? { width: photoSize.w, height: photoSize.h, transform }
+                    ? { width: photoSize.w, height: photoSize.h, ...transform }
                     : { visibility: 'hidden' }
                 }
               />
@@ -411,12 +451,12 @@ export function PlaceProduct({
                 strokeDasharray="6 4"
                 vectorEffect="non-scaling-stroke"
               />
-              {/* the far edge, so the owner sees which side is the photo's top */}
+              {/* the edge where the photo's top lies - it moves with "Turn" (the model is shown the same edge) */}
               <line
-                x1={corners[0]![0]}
-                y1={corners[0]![1]}
-                x2={corners[1]![0]}
-                y2={corners[1]![1]}
+                x1={corners[topEdge]![0]}
+                y1={corners[topEdge]![1]}
+                x2={corners[(topEdge + 1) % 4]![0]}
+                y2={corners[(topEdge + 1) % 4]![1]}
                 stroke="var(--mask)"
                 strokeWidth={3}
                 vectorEffect="non-scaling-stroke"

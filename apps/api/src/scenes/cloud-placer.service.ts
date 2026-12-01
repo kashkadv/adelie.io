@@ -54,6 +54,30 @@ export async function guideImage(scene: Buffer, corners: Pt[], topEdge: number) 
  * The mock-up: the product photo (trimmed to the product on a plain backdrop) pasted in perspective on the area, turned
  * as in the editor. It tells the model the size and orientation; its pixels are never kept.
  */
+/**
+ * Where the product is on its photo (a plain studio backdrop trimmed off), as shares of the photo. The editor lays
+ * exactly this part on the 4 corners, and the mock-up uses the same - owner, 2026-12-01: the editor showed the whole
+ * photo with its white backdrop while the model got the product alone stretched to the corners, so it came out larger.
+ */
+export async function productBox(photo: Buffer) {
+  const turned = await sharp(photo).rotate().toBuffer();
+  const meta = await sharp(turned).metadata();
+  const W = meta.width!;
+  const H = meta.height!;
+  try {
+    const { info } = await sharp(turned)
+      .trim({ threshold: 25 })
+      .toBuffer({ resolveWithObject: true });
+    const left = -(info.trimOffsetLeft ?? 0);
+    const top = -(info.trimOffsetTop ?? 0);
+    // a lifestyle photo has nothing to trim, or almost all of it would go: then the whole photo
+    if (info.width * info.height < W * H * 0.05) throw new Error('trimmed away');
+    return { x: left / W, y: top / H, w: info.width / W, h: info.height / H, width: W, height: H };
+  } catch {
+    return { x: 0, y: 0, w: 1, h: 1, width: W, height: H };
+  }
+}
+
 export async function mockupImage(
   scene: Buffer,
   photo: Buffer,
@@ -61,9 +85,15 @@ export async function mockupImage(
   turn: Placement['turn'],
 ) {
   const room = await raw3(sharp(scene));
+  const box = await productBox(photo);
   const trimmed = await sharp(photo)
     .rotate()
-    .trim({ threshold: 25 })
+    .extract({
+      left: Math.round(box.x * box.width),
+      top: Math.round(box.y * box.height),
+      width: Math.max(1, Math.round(box.w * box.width)),
+      height: Math.max(1, Math.round(box.h * box.height)),
+    })
     .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
     .toBuffer();
   const ph = await raw3(sharp(trimmed));
