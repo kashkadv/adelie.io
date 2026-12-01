@@ -1,6 +1,6 @@
 'use client';
 
-import { ImagePlus, RefreshCw, RotateCcw, Undo2, X } from 'lucide-react';
+import { Check, ImagePlus, RefreshCw, RotateCcw, Undo2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -84,6 +84,12 @@ export function PlaceProduct({
   const [fringeCm, setFringeCm] = useState('5');
   const [notes, setNotes] = useState('');
   const [count, setCount] = useState('1');
+  /** Nano Banana in the cloud (ADR-0044) when the server has it, else the PC. */
+  const [cloud, setCloud] = useState(false);
+  const [maxRefs, setMaxRefs] = useState(5);
+  const [executor, setExecutor] = useState<'cloud' | 'pc'>('pc');
+  /** More photos of the product as references (the cloud only), by key. */
+  const [refs, setRefs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,6 +109,8 @@ export function PlaceProduct({
   /** The product's photos (newest own upload first) and the size it was placed at last time. */
   const loadPhotos = async (id: string, pick?: Photo) => {
     const r = await api<{
+      cloud?: boolean;
+      maxRefs?: number;
       photos: Photo[];
       last: {
         widthCm?: number;
@@ -113,6 +121,13 @@ export function PlaceProduct({
       } | null;
     }>(`${base}/products/${id}/photos`).catch(() => null);
     if (!r) return;
+    if (!pick) {
+      // the first product: Nano Banana when the server has it; later products keep the owner's choice
+      setExecutor((v) => (!r.cloud ? 'pc' : cloud ? v : 'cloud'));
+      setCloud(!!r.cloud);
+      setMaxRefs(r.maxRefs ?? 5);
+      setRefs([]);
+    }
     setPhotos(r.photos);
     setPhoto(pick ?? r.photos[0] ?? null);
     if (!pick && r.last) {
@@ -236,6 +251,11 @@ export function PlaceProduct({
           fringeCm: fringe === 'none' ? 0 : Number(fringeCm),
           notes: notes.trim(),
           count: Number(count),
+          executor,
+          refs:
+            executor === 'cloud'
+              ? photos.filter((p) => refs.includes(photoKey(p)) && photoKey(p) !== photoKey(photo))
+              : [],
         },
       });
       onQueued();
@@ -248,16 +268,22 @@ export function PlaceProduct({
           ? t('errors.photo')
           : field === 'corners'
             ? t('errors.corners')
-            : field === 'fringeCm'
-              ? t('errors.fringe')
-              : field && /Cm|Mm$/.test(field)
-                ? t('errors.size')
-                : t('errors.failed'),
+            : field === 'executor'
+              ? t('errors.executor')
+              : field === 'refs'
+                ? t('errors.refs')
+                : field === 'fringeCm'
+                  ? t('errors.fringe')
+                  : field && /Cm|Mm$/.test(field)
+                    ? t('errors.size')
+                    : t('errors.failed'),
       );
       setBusy(false);
     }
   }
 
+  const withRefs = cloud && executor === 'cloud';
+  const refsChosen = refs.filter((k) => !photo || k !== photoKey(photo)).length;
   const digits = (v: string) => v.replace(/[^\d]/g, '').slice(0, 3);
   const poly = corners.map(([x, y]) => `${x},${y}`).join(' ');
 
@@ -472,6 +498,23 @@ export function PlaceProduct({
                 onChange={(e) => setThickness(digits(e.target.value))}
               />
             </label>
+            {cloud && (
+              <div className="w-44">
+                <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('placeExecutor')}
+                  <InfoTip text={t('placeExecutorHint')} />
+                </span>
+                <Select
+                  ariaLabel={t('placeExecutor')}
+                  value={executor}
+                  onChange={(v) => setExecutor(v as 'cloud' | 'pc')}
+                  options={(['cloud', 'pc'] as const).map((v) => ({
+                    value: v,
+                    label: t(`executors.${v}`),
+                  }))}
+                />
+              </div>
+            )}
             <div className="w-44">
               <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
                 {t('refineCount')}
@@ -533,27 +576,54 @@ export function PlaceProduct({
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex items-center gap-1.5 px-3.5 text-sm text-muted">
                 {t('placePhoto')}
-                <InfoTip text={t('placePhotoHint')} />
+                <InfoTip text={t(withRefs ? 'placeRefsHint' : 'placePhotoHint')} />
               </span>
-              {photos.map((p) => (
-                <button
-                  key={photoKey(p)}
-                  type="button"
-                  onClick={() => {
-                    setPhoto(p);
-                    setPhotoSize(null);
-                  }}
-                  aria-pressed={!!photo && photoKey(photo) === photoKey(p)}
-                  className={`h-14 w-14 overflow-hidden rounded-xl border-2 ${
-                    photo && photoKey(photo) === photoKey(p)
-                      ? 'border-accent'
-                      : 'border-transparent'
-                  }`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- the product's own photo */}
-                  <img src={photoSrc(p)} alt="" className="h-full w-full object-cover" />
-                </button>
-              ))}
+              {photos.map((p) => {
+                const key = photoKey(p);
+                const main = !!photo && photoKey(photo) === key;
+                const ref = refs.includes(key);
+                return (
+                  <div key={key} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhoto(p);
+                        setPhotoSize(null);
+                      }}
+                      aria-pressed={main}
+                      className={`block h-14 w-14 overflow-hidden rounded-xl border-2 ${
+                        main ? 'border-accent' : ref ? 'border-line' : 'border-transparent'
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- the product's own photo */}
+                      <img src={photoSrc(p)} alt="" className="h-full w-full object-cover" />
+                    </button>
+                    {withRefs && !main && (
+                      <button
+                        type="button"
+                        aria-label={t('placeRefToggle')}
+                        aria-pressed={ref}
+                        disabled={!ref && refsChosen >= maxRefs}
+                        onClick={() =>
+                          setRefs((r) => (ref ? r.filter((k) => k !== key) : [...r, key]))
+                        }
+                        className={`absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border shadow-sm ${
+                          ref
+                            ? 'border-accent bg-accent text-accent-foreground'
+                            : 'glass border-line text-transparent hover:text-muted'
+                        }`}
+                      >
+                        <Check size={12} strokeWidth={3} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              {withRefs && photos.length > 1 && (
+                <span className="text-xs text-muted">
+                  {t('placeRefs', { count: refsChosen, max: maxRefs })}
+                </span>
+              )}
               {photos.length === 0 && (
                 <span className="text-xs text-muted">{t('placeNoPhotos')}</span>
               )}

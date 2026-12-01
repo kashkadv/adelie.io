@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import { Prisma } from '@adelie/db';
 import { assetFile, MIME_EXT, readBinary, saveAsset } from '../assets/storage.js';
 import { PrismaService } from '../prisma.service.js';
+import { recordShot } from '../scenes/product-shot-store.js';
 import { SIZE_CLASSES, type SizeClass } from '../scenes/scenes.js';
 import { hashWorkerKey, isWorkerKey, STALE_RUNNING_MS } from './gpu.js';
 
@@ -62,15 +63,18 @@ export class GpuAgentController {
     await db.gpuJob.updateMany({
       where: {
         workspaceId: w.workspaceId,
+        executor: 'pc',
         status: 'running',
         updatedAt: { lt: new Date(Date.now() - STALE_RUNNING_MS) },
       },
       data: { status: 'queued', workerId: null, progress: 0 },
     });
+    // cloud jobs (ADR-0044) are the API's own, never the PC's
     const [row] = await db.$queryRaw<{ id: string }[]>`
       UPDATE gpu_job SET status = 'running', "workerId" = ${w.id}::uuid, "claimedAt" = now(), "updatedAt" = now()
       WHERE id = (
-        SELECT id FROM gpu_job WHERE "workspaceId" = ${w.workspaceId}::uuid AND status = 'queued'
+        SELECT id FROM gpu_job
+        WHERE "workspaceId" = ${w.workspaceId}::uuid AND status = 'queued' AND executor = 'pc'
         ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED
       ) RETURNING id`;
     if (!row) return res.status(204).end();
@@ -209,49 +213,7 @@ export class GpuAgentController {
       return res.status(400).json({ error: 'meta' });
     }
     const number = Number(req.headers['x-number'] ?? 1);
-    const p = job.params as Record<string, unknown>;
-    const db = this.prisma.client;
-    const asset = await saveAsset(db, {
-      workspaceId: job.workspaceId,
-      projectId: job.projectId,
-      role: 'product_shot',
-      origin: 'generated',
-      mime,
-      data,
-      recipe: meta,
-    });
-    const { seeds: _s, ...placed } = p;
-    const productId = typeof p['productId'] === 'string' ? p['productId'] : null;
-    const product =
-      productId &&
-      (await db.shopProduct.findFirst({
-        where: { id: productId, projectId: job.projectId },
-        select: { id: true },
-      }));
-    const sceneId = typeof p['sceneId'] === 'string' ? p['sceneId'] : null;
-    const scene =
-      sceneId &&
-      (await db.scene.findFirst({
-        where: { id: sceneId, projectId: job.projectId },
-        select: { id: true },
-      }));
-    const shot = await db.productShot.create({
-      data: {
-        workspaceId: job.workspaceId,
-        projectId: job.projectId,
-        locationId: String(p['locationId']),
-        sceneId: scene ? scene.id : null,
-        productId: product ? product.id : null,
-        title:
-          (typeof p['productTitle'] === 'string' ? p['productTitle'].slice(0, 300) : '') || '—',
-        number: Number.isInteger(number) ? number : 1,
-        params: { ...placed, ...meta } as Prisma.InputJsonValue,
-        assetId: asset.id,
-        jobId: job.id,
-      },
-      select: { id: true },
-    });
-    return res.json({ shotId: shot.id, assetId: asset.id });
+    return res.json(await recordShot(this.prisma.client, job, { data, mime, number, meta }));
   }
 
   /** The owner's mask of a "Refine an area" job (white = change). */

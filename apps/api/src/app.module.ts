@@ -15,6 +15,7 @@ import { PreferencesController } from './preferences/preferences.controller.js';
 import { PrismaService } from './prisma.service.js';
 import { ResearchController } from './research/research.controller.js';
 import { SalesController } from './sales/sales.controller.js';
+import { CloudPlacerService } from './scenes/cloud-placer.service.js';
 import { ProductShotsController } from './scenes/product-shots.controller.js';
 import { ScenesController } from './scenes/scenes.controller.js';
 import { ProfileController } from './profile/profile.controller.js';
@@ -51,6 +52,6 @@ import { WorkspacesController } from './workspaces/workspaces.controller.js';
     WorkspacesController,
     ProjectsController,
   ],
-  providers: [ConnectService, PrismaService, WorkspaceAccessGuard],
+  providers: [CloudPlacerService, ConnectService, PrismaService, WorkspaceAccessGuard],
 })
 export class AppModule {}

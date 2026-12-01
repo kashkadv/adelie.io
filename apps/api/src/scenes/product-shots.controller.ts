@@ -24,6 +24,9 @@ import {
   WorkspaceRoles,
   type WorkspaceRequestContext,
 } from '../workspaces/workspace-access.guard.js';
+import { config } from '../config.js';
+import { MAX_REFS } from './cloud-placement.js';
+import { CloudPlacerService } from './cloud-placer.service.js';
 import { parsePlacement, productPhotos } from './product-shot.js';
 import { improveRefineRequest } from './refine-request.js';
 import { seedsFor } from './scenes.js';
@@ -44,7 +47,10 @@ const isId = (v: unknown): v is string =>
 @Controller('workspaces/:workspaceId/projects/:projectId')
 @UseGuards(WorkspaceAccessGuard)
 export class ProductShotsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cloud: CloudPlacerService,
+  ) {}
 
   private async project(ctx: WorkspaceRequestContext, projectId: string) {
     const project = await this.prisma.client.project.findFirst({
@@ -95,6 +101,9 @@ export class ProductShotsController {
     const p = (last?.params ?? null) as Record<string, unknown> | null;
     return {
       product: { id: product.id, title: product.title },
+      /** Nano Banana is on (ADR-0044): the editor offers it and the reference photos. */
+      cloud: !!config.image,
+      maxRefs: MAX_REFS,
       photos: [
         ...uploads.map((a) => ({ assetId: a.id })),
         ...productPhotos(product).map((url) => ({ url })),
@@ -219,7 +228,22 @@ export class ProductShotsController {
     const product = await this.product(ctx, projectId, body['productId']);
     const parsed = parsePlacement(body);
     if (!parsed.ok) throw new BadRequestException({ errors: { [parsed.error]: 'invalid' } });
+    // who does it (ADR-0044): Nano Banana in the cloud when the server has its key, else the owner's PC
+    const executor = body?.['executor'] === 'pc' || !config.image ? 'pc' : 'cloud';
+    if (body?.['executor'] === 'cloud' && !config.image)
+      throw new BadRequestException({ errors: { executor: 'unavailable' } });
     const photoAssetId = await this.photoAsset(ctx, projectId, product, body?.['photo']);
+    // more photos of the product as references (the cloud only; the PC places the main photo)
+    const rawRefs = Array.isArray(body?.['refs']) ? body['refs'] : [];
+    if (rawRefs.length > MAX_REFS) throw new BadRequestException({ errors: { refs: 'too_many' } });
+    const refAssetIds =
+      executor === 'cloud'
+        ? [
+            ...new Set(
+              await Promise.all(rawRefs.map((r) => this.photoAsset(ctx, projectId, product, r))),
+            ),
+          ].filter((id) => id !== photoAssetId)
+        : [];
     const pl = parsed.placement;
     // the owner's wish in any language -> one concrete English sentence for the model (as "Refine"); without AI as is
     const notesEn = pl.notes
@@ -239,21 +263,28 @@ export class ProductShotsController {
       sceneType: scene.sceneType,
       sourceAssetId: scene.assetId,
       photoAssetId,
+      refAssetIds,
+      executor,
       productId: product.id,
       productTitle: product.title,
       ...pl,
       notesEn,
       seeds: seedsFor(pl.count),
     };
-    return db.gpuJob.create({
+    const job = await db.gpuJob.create({
       data: {
         workspaceId: ctx.workspaceId,
         projectId,
         kind: 'product_in_scene',
+        executor,
+        // a cloud job is the API's own: it runs at once
+        ...(executor === 'cloud' ? { status: 'running', claimedAt: new Date() } : {}),
         params: params as unknown as Prisma.InputJsonValue,
       },
       select: { id: true, status: true, createdAt: true },
     });
+    if (executor === 'cloud') this.cloud.start(job.id, session.user.id);
+    return job;
   }
 
   @Delete('product-shots/:id')

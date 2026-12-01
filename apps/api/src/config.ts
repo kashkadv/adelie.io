@@ -79,6 +79,21 @@ export const config = {
         monthlyLimitUsd: Number(process.env['AI_MONTHLY_LIMIT_USD'] ?? 5),
       }
     : undefined,
+  /**
+   * Images (ADR-0044): Nano Banana through the Gemini API, for "Place a product" in the cloud. Optional: without the
+   * key the editor offers only the PC. Prices are USD per million tokens; the limit is per project per month.
+   */
+  image: process.env['GEMINI_API_KEY']
+    ? {
+        apiKey: process.env['GEMINI_API_KEY'],
+        model: process.env['IMAGE_MODEL'] || 'gemini-3.1-flash-image',
+        price: {
+          input: Number(process.env['IMAGE_PRICE_INPUT'] ?? 0.5),
+          output: Number(process.env['IMAGE_PRICE_OUTPUT'] ?? 60),
+        },
+        monthlyLimitUsd: Number(process.env['IMAGE_MONTHLY_LIMIT_USD'] ?? 10),
+      }
+    : undefined,
   auth: {
     secret: required('BETTER_AUTH_SECRET'),
     url: process.env['BETTER_AUTH_URL'] ?? 'http://localhost:4000',

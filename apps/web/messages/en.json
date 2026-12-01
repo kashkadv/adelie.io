@@ -2281,7 +2281,9 @@
       "photo": "Could not get the product photo",
       "size": "Size from 10 to 600 cm, thickness from 1 to 80 mm",
       "corners": "Place the 4 corners so they make a quadrilateral",
-      "fringe": "Fringe length from 1 to 30 cm"
+      "fringe": "Fringe length from 1 to 30 cm",
+      "executor": "Nano Banana is off on the server — choose the PC.",
+      "refs": "Too many reference photos."
     },
     "stages": {
       "mockup": "building the mock-up",
@@ -2342,6 +2344,15 @@
     "placeNone": "Nothing found",
     "placePhoto": "Photo",
     "placePhotoHint": "Best: the whole product, from above or nearly, on a plain background. The top of the photo is the far edge on the floor; “Turn” rotates the product.",
+    "placeExecutor": "Done by",
+    "placeExecutorHint": "Nano Banana (Google, cloud): places the product from its photo with natural light and shadow, the room stays yours; ≈ $0.10 a frame, ~20 s, no PC needed. PC — free, when it is on.",
+    "executors": {
+      "cloud": "Nano Banana",
+      "pc": "PC"
+    },
+    "placeRefs": "References: {count} of {max}",
+    "placeRefToggle": "Add as a reference",
+    "placeRefsHint": "Click a photo to make it the main one: it is shown on the corners and the product is laid out by it. The tick adds more photos of the same product (another angle, a close-up of the pile or edge) for Nano Banana.",
     "placeUpload": "Own photo",
     "placeNoPhotos": "The product has no photos — upload your own (photos appear after the next sync).",
     "placeWidth": "Width, cm",

@@ -1250,18 +1250,20 @@ model GpuWorker {
 
 /// A job for the GPU worker (ADR-0041): waits in the queue until a ready PC claims it.
 model GpuJob {
-  id          String     @id @default(uuid(7)) @db.Uuid
-  workspaceId String     @db.Uuid
-  projectId   String     @db.Uuid
-  /// scene_candidates (ADR-0042) | product_in_scene (later)
+  id          String        @id @default(uuid(7)) @db.Uuid
+  workspaceId String        @db.Uuid
+  projectId   String        @db.Uuid
+  /// scene_candidates (ADR-0042) | product_in_scene (ADR-0043)
   kind        String
+  /// Who does it (ADR-0044): pc = the owner's PC claims it; cloud = the API runs it with Nano Banana.
+  executor    String        @default("pc")
   params      Json
   /// queued | running | done | failed | cancelled
-  status      String     @default("queued")
-  workerId    String?    @db.Uuid
-  worker      GpuWorker? @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  status      String        @default("queued")
+  workerId    String?       @db.Uuid
+  worker      GpuWorker?    @relation(fields: [workerId], references: [id], onDelete: SetNull)
   /// 0..100, reported by the agent.
-  progress    Int        @default(0)
+  progress    Int           @default(0)
   /// What the PC is doing now, for the page: mockup | generating | uploading (with progress).
   stage       String?
   error       String?
@@ -1269,8 +1271,8 @@ model GpuJob {
   finishedAt  DateTime?
   /// The owner closed the failure message on the location page (it is no longer shown).
   dismissedAt DateTime?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
   scenes      Scene[]
   shots       ProductShot[]
 
@@ -1346,7 +1348,7 @@ model Scene {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  shots        ProductShot[]
+  shots ProductShot[]
 
   @@index([projectId, status])
   @@index([locationId, status])
