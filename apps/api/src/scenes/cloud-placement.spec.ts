@@ -73,8 +73,12 @@ describe('placementPrompt', () => {
     expect(p.startsWith('Edit image 1 (a room photo).')).toBe(true);
     expect(p).toContain("the magenta shape is the rug's exact footprint");
     expect(p).toContain('200 x 220 cm, which is exactly the size of that shape');
-    expect(p).toContain('top edge of image 3');
-    expect(p).toContain('no magenta, no coloured lines');
+    expect(p).toContain(
+      'the top edge of image 3 lies along the far edge (away from the camera) of the shape',
+    );
+    expect(p).not.toContain('cyan');
+    expect(p).toContain('no part of the rug may lie outside the magenta shape');
+    expect(p).toContain('no magenta and no marks');
     expect(p).toContain('no fringe');
     expect(p).not.toContain('close-up');
   });

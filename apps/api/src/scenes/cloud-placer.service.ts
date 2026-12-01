@@ -10,10 +10,8 @@ import {
   imageCostMicros,
   insidePolygon,
   nearestAspect,
-  photoEdgeOnArea,
   placementPrompt,
   readGeminiImage,
-  EDGES,
   MAX_REFS,
   type Pt,
 } from './cloud-placement.js';
@@ -30,19 +28,18 @@ const fromRaw = (r: Raw) =>
   sharp(r.data, { raw: { width: r.width, height: r.height, channels: 3 } });
 
 /**
- * The map for the model: the room with the zone filled solid magenta (the rug's exact footprint) and the edge for the
- * photo's top in cyan - owner's pick of 2026-12-01 (see placementPrompt). Sent beside the clean room, never edited.
+ * The map for the model: the room with the zone filled solid magenta (the rug's exact footprint) - owner's pick of
+ * 2026-12-01 (see placementPrompt). Sent beside the clean room, never edited.
  */
-export async function silhouetteMap(scene: Buffer, corners: Pt[], topEdge: number) {
+export async function silhouetteMap(scene: Buffer, corners: Pt[]) {
   const meta = await sharp(scene).metadata();
   const w = meta.width!;
   const h = meta.height!;
   const px = corners.map(([x, y]) => [x * w, y * h] as Pt);
-  const stroke = Math.max(3, Math.round(w / 350));
-  const [a, b] = [px[topEdge]!, px[(topEdge + 1) % 4]!];
+  // no line for the photo's top: the model copied it onto the floor as a pale cyan stroke (2026-12-01); the top is
+  // told in words (placementPrompt), which kept the flower rug's orientation 2 of 2
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
 <polygon points="${px.map((p) => p.join(',')).join(' ')}" fill="#ff00ff"/>
-<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#00ffff" stroke-width="${stroke * 2}"/>
 </svg>`;
   return sharp(scene)
     .composite([{ input: Buffer.from(svg) }])
@@ -346,7 +343,6 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
   const scene = await sharp(sceneFile).rotate().jpeg({ quality: 92 }).toBuffer();
   const meta = await sharp(scene).metadata();
   const corners = p.corners as Pt[];
-  const topEdge = EDGES.indexOf(photoEdgeOnArea(0, p.turn));
   const asPhoto = (data: Buffer) =>
     sharp(data)
       .rotate()
@@ -355,7 +351,7 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
       .toBuffer();
   const refIds = (p.refAssetIds ?? []).slice(0, MAX_REFS);
   const [zone, box, photo, refs] = await Promise.all([
-    silhouetteMap(scene, corners, topEdge),
+    silhouetteMap(scene, corners),
     productBox(photoFile),
     asPhoto(photoFile),
     Promise.all(refIds.map(async (id) => asPhoto(await fileOf(db, job.projectId, id)))),

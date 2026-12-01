@@ -170,8 +170,9 @@ export function volumeText(baseMm: number, pileMm: number): string {
 
 /**
  * The words for the model (owner's pick, test 2026-12-01, a 70x150 runner beside the sofa, Pro): image 1 the clean
- * room to edit, image 2 the same room with the zone filled SOLID magenta - the footprint - and the photo's top edge in
- * cyan, image 3 the product. The runner lay along the zone, fringe on the short ends, 1 of 2 exactly and 1 a little
+ * room to edit, image 2 the same room with the zone filled SOLID magenta - the footprint, image 3 the product. The
+ * photo's top is said in words: a cyan line for it on the map got copied onto the floor; words kept the flower rug's
+ * orientation 2 of 2. The runner lay along the zone, fringe on the short ends, 1 of 2 exactly and 1 a little
  * wider; the tinted zone (one photo) had laid the same runner twice as large, across, in the middle of the room. A
  * mock-up with the photo pasted in held the size too, but the model reused its pixels (a flat "sticker"); a solid
  * shape gives the footprint with nothing to copy.
@@ -191,8 +192,11 @@ export function placementPrompt(p: PromptInput): string {
     'Edit image 1 (a room photo). Put the handmade wool rug shown in image 3 on the floor so that it lies EXACTLY where',
     "the solid magenta shape is in image 2: the magenta shape is the rug's exact footprint - its four corners are the",
     `rug's four corners. The rug is ${short} x ${long} cm, which is exactly the size of that shape in this room. Do not`,
-    'make it larger, wider, smaller, do not rotate or move it. The cyan line in image 2 is where the top edge of image 3',
-    'goes.',
+    'make it larger, wider, smaller, do not rotate or move it.',
+    'HARD LIMIT: no part of the rug may lie outside the magenta shape - not its body, not its corners. If you are unsure,',
+    'make the rug slightly smaller than the shape, never larger. Only loose fringe or pile tips may cross its edge.',
+    `Orientation: the top edge of image 3 lies along ${EDGE_WORDS[photoEdgeOnArea(0, p.turn)]} of the shape, and its`,
+    `bottom edge along ${EDGE_WORDS[photoEdgeOnArea(2, p.turn)]}; do not rotate or mirror the drawing.`,
     refs === 1
       ? 'Image 4 is a close-up of the same rug, for its texture only.'
       : refs > 1
@@ -202,7 +206,7 @@ export function placementPrompt(p: PromptInput): string {
     volumeText(p.baseMm, p.pileMm),
     fringeText,
     p.notesEn,
-    'Image 2 is only a map for you: the result must contain no magenta, no coloured lines and no marks. Keep',
+    'Image 2 is only a map for you: the result must contain no magenta and no marks. Keep',
     'everything else in image 1 unchanged.',
   ]
     .filter(Boolean)
