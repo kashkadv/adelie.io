@@ -77,7 +77,7 @@ describe('placementPrompt', () => {
       'the top edge of image 3 lies along the far edge (away from the camera) of the shape',
     );
     expect(p).not.toContain('cyan');
-    expect(p).toContain('no part of the rug may lie outside the magenta shape');
+    expect(p).toContain('by no more than 10-15% of the shape');
     expect(p).toContain('no magenta and no marks');
     expect(p).toContain('no fringe');
     expect(p).not.toContain('close-up');

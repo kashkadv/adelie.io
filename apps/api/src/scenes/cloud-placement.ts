@@ -193,8 +193,8 @@ export function placementPrompt(p: PromptInput): string {
     "the solid magenta shape is in image 2: the magenta shape is the rug's exact footprint - its four corners are the",
     `rug's four corners. The rug is ${short} x ${long} cm, which is exactly the size of that shape in this room. Do not`,
     'make it larger, wider, smaller, do not rotate or move it.',
-    'HARD LIMIT: no part of the rug may lie outside the magenta shape - not its body, not its corners. If you are unsure,',
-    'make the rug slightly smaller than the shape, never larger. Only loose fringe or pile tips may cross its edge.',
+    "The rug must stay within the magenta shape: it may reach past its edges by no more than 10-15% of the shape's size",
+    '(fringe and pile tips included), never more. If you are unsure, keep it slightly smaller rather than larger.',
     `Orientation: the top edge of image 3 lies along ${EDGE_WORDS[photoEdgeOnArea(0, p.turn)]} of the shape, and its`,
     `bottom edge along ${EDGE_WORDS[photoEdgeOnArea(2, p.turn)]}; do not rotate or mirror the drawing.`,
     refs === 1
