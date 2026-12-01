@@ -9,6 +9,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -28,6 +29,7 @@ import { config } from '../config.js';
 import { MAX_REFS } from './cloud-placement.js';
 import { CloudPlacerService, productBox } from './cloud-placer.service.js';
 import { parsePlacement, productPhotos } from './product-shot.js';
+import { estimateFloor, saveFloor, type Floor } from './scene-floor.js';
 import { improveRefineRequest } from './refine-request.js';
 import { seedsFor } from './scenes.js';
 
@@ -231,6 +233,56 @@ export class ProductShotsController {
     if (!file) throw new NotFoundException();
     const { width: _w, height: _h, ...box } = await productBox(await readFile(file));
     return { box };
+  }
+
+  /**
+   * The scene's floor perspective for the editor's grid (ADR-0044): kept on the scene; read by the vision model the
+   * first time (a scene kept to the library before this existed), ~$0.002.
+   */
+  @Get('scenes/:id/floor')
+  async floor(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Session() session: UserSession,
+    @Req() request: Ctx,
+  ) {
+    const ctx = request.workspace;
+    await this.project(ctx, projectId);
+    const scene = await this.prisma.client.scene.findFirst({
+      where: { id, projectId, workspaceId: ctx.workspaceId },
+      select: { id: true, workspaceId: true, projectId: true, assetId: true, params: true },
+    });
+    if (!scene) throw new NotFoundException();
+    const have = (scene.params as { floor?: Floor } | null)?.floor;
+    if (have) return { floor: have };
+    return { floor: await estimateFloor(this.prisma.client, scene, session.user.id) };
+  }
+
+  /** The owner's own vanishing point (dragged in the editor when the grid missed the floor), as shares. */
+  @Put('scenes/:id/floor')
+  @WorkspaceRoles(...CONNECT_ROLES)
+  async setFloor(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: Record<string, unknown> | undefined,
+    @Req() request: Ctx,
+  ) {
+    const ctx = request.workspace;
+    await this.project(ctx, projectId);
+    const vp = body?.['vp'];
+    const ok =
+      Array.isArray(vp) &&
+      vp.length === 2 &&
+      vp.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 20);
+    if (!ok) throw new BadRequestException({ errors: { vp: 'invalid' } });
+    const scene = await this.prisma.client.scene.findFirst({
+      where: { id, projectId, workspaceId: ctx.workspaceId },
+      select: { id: true },
+    });
+    if (!scene) throw new NotFoundException();
+    const floor: Floor = { vp: [vp[0] as number, vp[1] as number], lines: [], source: 'owner' };
+    await saveFloor(this.prisma.client, id, floor);
+    return { floor };
   }
 
   /** Queues the PC: the product on the scene's floor at its real size, `count` variants. */

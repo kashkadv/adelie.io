@@ -96,6 +96,15 @@ export const config = {
         monthlyLimitUsd: Number(process.env['IMAGE_MONTHLY_LIMIT_USD'] ?? 10),
         /** Allows "one more request when the rug left the zone" (asked per request in the editor); IMAGE_SIZE_RETRY=0 forbids it. */
         sizeRetry: process.env['IMAGE_SIZE_RETRY'] !== '0',
+        /** A vision model reading a scene's floor lines (perspective grid in the editor), ~$0.002 a scene. */
+        vision: {
+          model: process.env['IMAGE_VISION_MODEL'] || 'gemini-3.8-flash',
+          // estimates - check against the billing page
+          price: {
+            input: Number(process.env['IMAGE_VISION_PRICE_INPUT'] ?? 0.5),
+            output: Number(process.env['IMAGE_VISION_PRICE_OUTPUT'] ?? 3),
+          },
+        },
       }
     : undefined,
   auth: {

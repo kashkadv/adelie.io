@@ -2390,11 +2390,13 @@
     "placeSecSize": "Size",
     "placeSecDetails": "Details",
     "placeSecRun": "Generation",
-    "placeZone": "Zone ≈ {w} × {l} cm",
-    "placeZoneProduct": "product {w} × {l}",
-    "placeZoneSkewed": "The corners do not make a rectangle on the floor",
     "placeFit": "Fit",
-    "placeZoneHintMeasured": "The zone’s proportions come from the perspective of its corners — exact. The first number is the side along the far edge. “Fit” moves the near corners so the zone has the product’s proportions; the far edge stays.",
-    "placeZoneHintEstimate": "The zone faces the camera, so the scene’s lens cannot be told from its corners — the proportions are estimated for a typical one (65°), off by up to ~20 %. The first number is the side along the far edge. “Fit” moves the near corners so the zone has the product’s proportions; the far edge stays."
+    "placeGrid": "Grid",
+    "placeGridPoint": "Where the floor lines meet",
+    "placeGridLoading": "Looking for the floor lines…",
+    "placeGridNone": "No floor lines found",
+    "placeAligned": "The zone follows the floor lines",
+    "placeNotAligned": "The zone does not follow the floor lines",
+    "placeGridHint": "The thin lines are this scene’s floor perspective (found automatically). If they miss the boards or tiles, drag the yellow point - it is kept for the scene. The zone’s sides should run along the lines; “Fit” puts the near corners on the lines from the far ones."
   }
 }

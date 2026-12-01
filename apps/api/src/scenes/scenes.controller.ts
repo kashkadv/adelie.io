@@ -20,6 +20,7 @@ import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import type { Request, Response } from 'express';
 import { Prisma } from '@adelie/db';
 import { assetFile, MIME_EXT, readBinary, saveAsset } from '../assets/storage.js';
+import { estimateFloor } from './scene-floor.js';
 import { improveRefineRequest } from './refine-request.js';
 import { bestState, workerState } from '../gpu/gpu.js';
 import { CONNECT_ROLES } from '../social/connect.service.js';
@@ -934,6 +935,7 @@ export class ScenesController {
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: Record<string, unknown> | undefined,
+    @Session() session: UserSession,
     @Req() request: Ctx,
   ) {
     const ctx = request.workspace;
@@ -962,6 +964,16 @@ export class ScenesController {
       data,
     });
     if (!res.count) throw new NotFoundException();
+    // kept to the library: its floor's perspective read once, for the editor's grid (ADR-0044), in the background
+    if (data.status === 'library') {
+      const s = await this.prisma.client.scene.findUnique({
+        where: { id },
+        select: { id: true, workspaceId: true, projectId: true, assetId: true, params: true },
+      });
+      if (s && !(s.params as { floor?: unknown } | null)?.floor) {
+        void estimateFloor(this.prisma.client, s, session.user.id).catch(() => undefined);
+      }
+    }
     return this.prisma.client.scene.findUniqueOrThrow({ where: { id }, select: SCENE_SELECT });
   }
 

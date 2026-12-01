@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { api, ApiError } from '@/lib/api';
 import { apiUrl } from '@/lib/auth-client';
-import { fitDepth, zoneShape } from '@/lib/zone-shape';
 import { InfoTip } from '../ui/info-tip';
 import { Switch } from '../ui/switch';
 import { Select } from '../ui/select';
@@ -72,7 +71,13 @@ export function PlaceProduct({
   const file = useRef<HTMLInputElement>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const [corners, setCorners] = useState<P[]>(START);
-  const [drag, setDrag] = useState<{ i: number; from: P; start: P[] } | null>(null);
+  const [drag, setDrag] = useState<{ i: number; from: P; start: P[]; vp?: P } | null>(null);
+  /**
+   * The floor's vanishing point of this scene (ADR-0044), as shares: the grid's rays meet there and the zone's sides
+   * should follow them. Read by a vision model once per scene; the owner may drag it. undefined while loading.
+   */
+  const [vp, setVp] = useState<P | null | undefined>(undefined);
+  const [grid, setGrid] = useState(true);
   const [catalogue, setCatalogue] = useState<{ id: string; title: string; channel: string }[]>([]);
   const [productId, setProductId] = useState('');
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -238,20 +243,35 @@ export function PlaceProduct({
     return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
   };
   const clamp = (v: number) => Math.min(1.1, Math.max(-0.1, v));
-  /** data-i = 0..3: one corner; 4: the whole product. The stage follows the pointer from here on. */
+  useEffect(() => {
+    let cancelled = false;
+    api<{ floor: { vp: P } | null }>(`${base}/scenes/${sceneId}/floor`).then(
+      (r) => !cancelled && setVp(r.floor?.vp ?? null),
+      () => !cancelled && setVp(null),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [base, sceneId]);
+
+  /** data-i = 0..3: one corner; 4: the whole product; 5: the floor's vanishing point. */
   const grab = (e: PointerEvent<Element>) => {
     if (busy) return;
     e.preventDefault();
     e.stopPropagation();
     const i = Number((e.currentTarget as HTMLElement | SVGElement).dataset['i']);
     e.currentTarget.closest('[data-stage]')?.setPointerCapture(e.pointerId);
-    setDrag({ i, from: at(e), start: corners });
+    setDrag({ i, from: at(e), start: corners, vp: vp ?? undefined });
   };
   const move = (e: PointerEvent<Element>) => {
     if (!drag) return;
     const [x, y] = at(e);
     const dx = x - drag.from[0];
     const dy = y - drag.from[1];
+    if (drag.i === 5 && drag.vp) {
+      setVp([drag.vp[0] + dx, drag.vp[1] + dy]);
+      return;
+    }
     setCorners(
       drag.start.map(([cx, cy], j) =>
         drag.i === 4 || drag.i === j ? [clamp(cx + dx), clamp(cy + dy)] : [cx, cy],
@@ -334,35 +354,47 @@ export function PlaceProduct({
   const digits = (v: string) => v.replace(/[^\d]/g, '').slice(0, 3);
   const topEdge = (3 * (turn / 90)) % 4;
 
-  // The zone's true proportions against the product's (owner, 2026-12-01: "can I see whether the zone hits the size I
-  // typed?"). The side along the far edge is the product's side lying there - its photo turned as on the corners.
-  const zone = useMemo(() => {
-    const w = Number(width);
-    const l = Number(length);
-    if (!box || !photoSize || !cut || !w || !l) return null;
-    const long = Math.max(w, l);
-    const short = Math.min(w, l);
-    const across = cut.w * photoSize.w >= cut.h * photoSize.h ? long : short; // the photo's horizontal side
-    const down = across === long ? short : long;
-    const alongFar = topEdge % 2 === 0 ? across : down;
-    const depth = alongFar === across ? down : across;
-    const px = corners.map(([x, y]) => [x * box.w, y * box.h] as P);
-    const shape = zoneShape(px, box.w, box.h);
-    if (!shape) return null;
-    const productRatio = alongFar / depth;
-    return {
-      alongFar,
-      depth,
-      zoneDepth: Math.round(alongFar / shape.ratio),
-      ok: !shape.skewed && Math.abs(shape.ratio / productRatio - 1) <= 0.1,
-      skewed: shape.skewed,
-      measured: shape.measured,
-      fit: () => {
-        const fitted = fitDepth(px, box.w, box.h, productRatio);
-        if (fitted) setCorners(fitted.map(([x, y]) => [clamp(x / box.w), clamp(y / box.h)] as P));
-      },
+  // The grid's rays: from the vanishing point down to the frame's foot, spread wide (they cross the floor).
+  const rays = useMemo(
+    () => (vp ? Array.from({ length: 31 }, (_, i) => [-1.5 + i * 0.13, 1.05] as P) : []),
+    [vp],
+  );
+
+  // Whether the zone's sides run along the floor's lines (owner, 2026-12-01: a zone whose sides spread faster than
+  // the floor boards is no rectangle on that floor - the model then makes a rug of its own size), and "Fit": the near
+  // corners put on the rays from the far ones, the far edge kept.
+  const along = useMemo(() => {
+    if (!vp || !box) return null;
+    const px = (p: P): P => [p[0] * box.w, p[1] * box.h];
+    const [fl, fr, nr, nl] = corners.map(px) as [P, P, P, P];
+    const v = px(vp);
+    const off = (far: P, near: P) => {
+      const a = Math.atan2(near[1] - far[1], near[0] - far[0]);
+      const b = Math.atan2(far[1] - v[1], far[0] - v[0]);
+      let d = Math.abs(a - b) % (2 * Math.PI);
+      if (d > Math.PI) d = 2 * Math.PI - d;
+      return (d * 180) / Math.PI;
     };
-  }, [width, length, box, photoSize, cut, corners, topEdge]);
+    const ok = off(fl, nl) <= 2.5 && off(fr, nr) <= 2.5;
+    const fit = () => {
+      // near-left: the old one moved onto the ray through the far-left corner
+      const dir: P = [fl[0] - v[0], fl[1] - v[1]];
+      const len2 = dir[0] ** 2 + dir[1] ** 2;
+      const t = ((nl[0] - v[0]) * dir[0] + (nl[1] - v[1]) * dir[1]) / len2;
+      const nl2: P = [v[0] + dir[0] * t, v[1] + dir[1] * t];
+      // near-right: where the ray through the far-right corner meets the near edge, run parallel to the far edge
+      const e: P = [fr[0] - fl[0], fr[1] - fl[1]];
+      const r: P = [fr[0] - v[0], fr[1] - v[1]];
+      const den = e[0] * r[1] - e[1] * r[0];
+      if (Math.abs(den) < 1e-9) return;
+      const s2 = ((v[0] - nl2[0]) * r[1] - (v[1] - nl2[1]) * r[0]) / den;
+      const nr2: P = [nl2[0] + e[0] * s2, nl2[1] + e[1] * s2];
+      const back = ([x, y]: P): P => [clamp(x / box.w), clamp(y / box.h)];
+      setCorners([corners[0]!, corners[1]!, back(nr2), back(nl2)]);
+    };
+    return { ok, fit };
+  }, [vp, box, corners]);
+
   const poly = corners.map(([x, y]) => `${x},${y}`).join(' ');
 
   // Where the fringe goes, drawn as strands on those edges (owner, 2026-11-30: "short / long edges" alone was a puzzle
@@ -427,7 +459,15 @@ export function PlaceProduct({
             data-stage
             className="relative max-w-full touch-none overflow-hidden select-none"
             onPointerMove={move}
-            onPointerUp={() => setDrag(null)}
+            onPointerUp={() => {
+              // the owner's own point is kept for the scene
+              if (drag?.i === 5 && vp) {
+                void api(`${base}/scenes/${sceneId}/floor`, { method: 'PUT', json: { vp } }).catch(
+                  () => undefined,
+                );
+              }
+              setDrag(null);
+            }}
             onPointerCancel={() => setDrag(null)}
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- served by the API with the session cookie */}
@@ -463,6 +503,22 @@ export function PlaceProduct({
               preserveAspectRatio="none"
               className="absolute inset-0 h-full w-full overflow-visible"
             >
+              {grid &&
+                vp &&
+                rays.map(([x, y], i) => (
+                  <line
+                    key={`r${i}`}
+                    x1={vp[0]}
+                    y1={vp[1]}
+                    x2={x}
+                    y2={y}
+                    stroke="white"
+                    strokeOpacity={0.35}
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
               <polygon
                 points={poly}
                 data-i={4}
@@ -511,37 +567,56 @@ export function PlaceProduct({
                 style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
               />
             ))}
+            {grid && vp && (
+              <button
+                type="button"
+                aria-label={t('placeGridPoint')}
+                title={t('placeGridPoint')}
+                data-i={5}
+                onPointerDown={grab}
+                className="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-amber-300 bg-amber-300/40 shadow-md active:cursor-grabbing"
+                style={{ left: `${vp[0] * 100}%`, top: `${vp[1] * 100}%` }}
+              />
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {zone && (
-              <div className="flex items-center gap-2 rounded-full bg-white/10 py-1 pr-1 pl-3.5 text-sm text-white">
-                <span
-                  aria-hidden="true"
-                  className={`h-2 w-2 rounded-full ${zone.ok ? 'bg-emerald-400' : 'bg-amber-400'}`}
-                />
-                <span>
-                  {zone.skewed
-                    ? t('placeZoneSkewed')
-                    : t('placeZone', { w: zone.alongFar, l: zone.zoneDepth })}
-                  <span className="text-white/60">
-                    {' · '}
-                    {t('placeZoneProduct', { w: zone.alongFar, l: zone.depth })}
-                  </span>
-                </span>
-                <InfoTip
-                  text={t(zone.measured ? 'placeZoneHintMeasured' : 'placeZoneHintEstimate')}
-                />
-                {!zone.ok && (
-                  <button
-                    type="button"
-                    onClick={zone.fit}
-                    className="flex h-8 items-center rounded-full bg-white/15 px-3 hover:bg-white/25"
-                  >
-                    {t('placeFit')}
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="flex items-center gap-2 rounded-full bg-white/10 py-1 pr-1 pl-3.5 text-sm text-white">
+              {vp === undefined ? (
+                <span className="text-white/70">{t('placeGridLoading')}</span>
+              ) : vp === null ? (
+                <span className="text-white/70">{t('placeGridNone')}</span>
+              ) : (
+                along && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 rounded-full ${along.ok ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                    />
+                    <span>{t(along.ok ? 'placeAligned' : 'placeNotAligned')}</span>
+                  </>
+                )
+              )}
+              <InfoTip text={t('placeGridHint')} />
+              {vp && along && !along.ok && (
+                <button
+                  type="button"
+                  onClick={along.fit}
+                  className="flex h-8 items-center rounded-full bg-white/15 px-3 hover:bg-white/25"
+                >
+                  {t('placeFit')}
+                </button>
+              )}
+              {vp && (
+                <button
+                  type="button"
+                  onClick={() => setGrid((g) => !g)}
+                  aria-pressed={grid}
+                  className="flex h-8 items-center rounded-full px-3 hover:bg-white/15"
+                >
+                  {t('placeGrid')}
+                </button>
+              )}
+            </div>
             <div className="flex items-center gap-1 rounded-full bg-white/10 p-1 text-sm text-white">
               <button
                 type="button"
