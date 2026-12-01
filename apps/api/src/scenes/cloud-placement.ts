@@ -57,13 +57,6 @@ export function applyHomography(h: number[], x: number, y: number): Pt {
   return [(h[0]! * x + h[1]! * y + h[2]!) / w, (h[3]! * x + h[4]! * y + h[5]!) / w];
 }
 
-/** The area grown around its middle (the model may put the product a little larger: it corrects the proportions). */
-export function grow(corners: Pt[], k: number): Pt[] {
-  const cx = corners.reduce((s, p) => s + p[0], 0) / corners.length;
-  const cy = corners.reduce((s, p) => s + p[1], 0) / corners.length;
-  return corners.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
-}
-
 export function insidePolygon(poly: Pt[], x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

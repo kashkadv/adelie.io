@@ -2,12 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import sharp, { type Sharp } from 'sharp';
 import { Prisma, type PrismaClient } from '@adelie/db';
-import { assetFile } from '../assets/storage.js';
+import { assetFile, saveAsset } from '../assets/storage.js';
 import { config } from '../config.js';
 import { PrismaService } from '../prisma.service.js';
 import {
   applyHomography,
-  grow,
   homography,
   imageCostMicros,
   insidePolygon,
@@ -132,24 +131,27 @@ function morph(m: Uint8Array, w: number, h: number, r: number, max: boolean): Ui
   return pass(pass(m, true), false);
 }
 
-/** The largest 4-connected blob of a 0/1 mask. */
-function largestBlob(m: Uint8Array, w: number, h: number): Uint8Array {
+/** The 4-connected blobs of a 0/1 mask that have a pixel where `keep(x, y)` holds (the product's area). */
+function blobsTouching(
+  m: Uint8Array,
+  w: number,
+  h: number,
+  keep: (x: number, y: number) => boolean,
+): Uint8Array {
   const label = new Int32Array(m.length);
-  let best = 0;
-  let bestSize = 0;
+  const kept = new Set<number>();
   let next = 0;
   const stack: number[] = [];
   for (let i = 0; i < m.length; i++) {
     if (!m[i] || label[i]) continue;
     next++;
-    let size = 0;
     stack.push(i);
     label[i] = next;
     while (stack.length) {
       const j = stack.pop()!;
-      size++;
       const x = j % w;
       const y = (j - x) / w;
+      if (keep(x, y)) kept.add(next);
       for (const k of [
         x > 0 ? j - 1 : -1,
         x < w - 1 ? j + 1 : -1,
@@ -162,15 +164,16 @@ function largestBlob(m: Uint8Array, w: number, h: number): Uint8Array {
         }
       }
     }
-    if (size > bestSize) [best, bestSize] = [next, size];
   }
-  return Uint8Array.from(label, (l) => (l === best && best ? 1 : 0));
+  return Uint8Array.from(label, (l) => (l && kept.has(l) ? 1 : 0));
 }
 
 /**
  * The room stays the scene's, pixel for pixel: only the product and its shadow come from the model's frame - where the
- * two differ once blurred (fine re-drawn detail does not count), near the area, the largest blob, grown, soft-edged.
- * Tested 2026-12-01: the model re-draws stones, books and leaves, but not the composition or the colour.
+ * two differ once blurred (fine re-drawn detail does not count), the blobs that touch the area, grown, soft-edged.
+ * Tested 2026-12-01: the model re-draws stones, books and leaves, but not the composition or the colour. It may lay
+ * the product wider than the area (it straightens a quad that is no rectangle in perspective): a first version kept
+ * only 1.6× the area and cut such a product with a straight blurred edge (owner: "soap on the left edge").
  */
 export async function keepRoom(scene: Buffer, generated: Buffer, corners: Pt[]) {
   const room = await raw3(sharp(scene));
@@ -181,7 +184,7 @@ export async function keepRoom(scene: Buffer, generated: Buffer, corners: Pt[]) 
   const h = Math.max(1, Math.round(H / f));
   const small = (r: Raw) => raw3(fromRaw(r).resize(w, h, { fit: 'fill' }).blur(1.5));
   const [a, b] = await Promise.all([small(room), small(gen)]);
-  const near = grow(corners, 1.6).map(([x, y]) => [x * w, y * h] as Pt);
+  const area = corners.map(([x, y]) => [x * w, y * h] as Pt);
   let m: Uint8Array = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -192,10 +195,12 @@ export async function keepRoom(scene: Buffer, generated: Buffer, corners: Pt[]) 
           Math.abs(a.data[i * 3 + 2]! - b.data[i * 3 + 2]!)) /
         3;
       // 8 of 255 after blur: the product and its shadow; the model's re-drawn fine detail stays below
-      m[i] = d > 8 && insidePolygon(near, x + 0.5, y + 0.5) ? 1 : 0;
+      m[i] = d > 8 ? 1 : 0;
     }
   }
-  m = largestBlob(morph(morph(m, w, h, 2, true), w, h, 2, false), w, h);
+  m = blobsTouching(morph(morph(m, w, h, 2, true), w, h, 2, false), w, h, (x, y) =>
+    insidePolygon(area, x + 0.5, y + 0.5),
+  );
   // grown a little more: the soft shadow under a thick product's edges stays the model's
   m = morph(m, w, h, 3, true);
   const kept = m.reduce((s, v) => s + v, 0) / (w * h);
@@ -420,12 +425,28 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
     });
     if (!answer.ok) return fail(`Nano Banana: ${answer.error}`);
     await progress(Math.round((100 * (n - 0.3)) / count), 'uploading');
+    // the model's own frame is kept too: to see what it did when a shot looks wrong (owner, 2026-12-01)
+    const raw = await saveAsset(db, {
+      workspaceId: job.workspaceId,
+      projectId: job.projectId,
+      role: 'product_shot_raw',
+      origin: 'generated',
+      mime: 'image/jpeg',
+      data: await sharp(answer.data).jpeg({ quality: 92 }).toBuffer(),
+      recipe: { jobId, number: n, model: img.model },
+    });
     const kept = await keepRoom(scene, answer.data, corners);
     await recordShot(db, job, {
       data: kept.image,
       mime: 'image/jpeg',
       number: n,
-      meta: { executor: 'cloud', model: img.model, roomRestored: kept.restored, prompt },
+      meta: {
+        executor: 'cloud',
+        model: img.model,
+        roomRestored: kept.restored,
+        rawAssetId: raw.id,
+        prompt,
+      },
     });
   }
   await db.gpuJob.update({

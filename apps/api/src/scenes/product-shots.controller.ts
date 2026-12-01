@@ -301,17 +301,22 @@ export class ProductShotsController {
     const db = this.prisma.client;
     const shot = await db.productShot.findFirst({
       where: { id, projectId, workspaceId: ctx.workspaceId },
-      select: { id: true, assetId: true },
+      select: { id: true, assetId: true, params: true },
     });
     if (!shot) throw new NotFoundException();
-    const asset = await db.asset.findUnique({
-      where: { id: shot.assetId },
+    // the frame and, for a cloud shot (ADR-0044), the model's own frame kept beside it
+    const raw = (shot.params as { rawAssetId?: unknown } | null)?.rawAssetId;
+    const ids = [shot.assetId, ...(typeof raw === 'string' && isId(raw) ? [raw] : [])];
+    const assets = await db.asset.findMany({
+      where: { id: { in: ids }, projectId },
       select: { path: true },
     });
     await db.productShot.delete({ where: { id } });
-    await db.asset.deleteMany({ where: { id: shot.assetId } });
-    const file = asset && assetFile(asset.path);
-    if (file) await unlink(file).catch(() => undefined);
+    await db.asset.deleteMany({ where: { id: { in: ids }, projectId } });
+    for (const a of assets) {
+      const file = assetFile(a.path);
+      if (file) await unlink(file).catch(() => undefined);
+    }
     return { ok: true };
   }
 }
