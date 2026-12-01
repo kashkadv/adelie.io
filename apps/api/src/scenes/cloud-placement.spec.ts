@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyHomography,
+  footprintFit,
   fringeEdges,
   homography,
   imageCostMicros,
@@ -67,25 +68,28 @@ describe('placementPrompt', () => {
     refs: 0,
   };
 
-  it("is an edit of the room, the outline the rug's footprint and its size", () => {
+  it('is an edit of the room with the tinted zone, the zone the rug and its size', () => {
     const p = placementPrompt(base);
-    expect(p.startsWith('Edit image 1 (a room photo).')).toBe(true);
-    expect(p).toContain("the outline is the rug's footprint");
-    expect(p).toContain('200 x 220 cm, which is exactly the size of that outline');
-    expect(p).toContain('top edge of image 4');
+    expect(
+      p.startsWith('Edit image 1, a room photo where a zone of the floor is tinted magenta.'),
+    ).toBe(true);
+    expect(p).toContain("the zone's four corners are the rug's four corners");
+    expect(p).toContain('200 x 220 cm, which is exactly the size of that zone');
+    expect(p).toContain('the top of image 2');
+    expect(p).toContain('remove the tint and the cyan line completely');
     expect(p).toContain('no fringe');
     expect(p).not.toContain('close-up');
   });
 
   it('names the close-ups after the main photo', () => {
-    expect(placementPrompt({ ...base, refs: 1 })).toContain('Image 5 is a close-up');
-    expect(placementPrompt({ ...base, refs: 2 })).toContain('Images 5-6 are close-ups');
+    expect(placementPrompt({ ...base, refs: 1 })).toContain('Image 3 is a close-up');
+    expect(placementPrompt({ ...base, refs: 2 })).toContain('Images 3-4 are close-ups');
   });
 
-  it('names the fringed edges of the outline', () => {
+  it('names the fringed edges of the zone', () => {
     const p = placementPrompt({ ...base, fringe: 'short', fringeCm: 6, turn: 90 });
     expect(p).toContain('ONLY on its two short ends');
-    expect(p).toContain('the left edge and the right edge of the outline');
+    expect(p).toContain('the left edge and the right edge of the zone');
   });
 });
 
@@ -131,5 +135,30 @@ describe('volumeText', () => {
     const gunia = volumeText(5, 150);
     expect(gunia).toContain('stands about 15 cm high');
     expect(gunia).toContain('only the tips of the strands may reach a little past it');
+  });
+});
+
+describe('footprintFit', () => {
+  const w = 100;
+  const h = 100;
+  const zone: [number, number][] = [
+    [30, 30],
+    [70, 30],
+    [70, 70],
+    [30, 70],
+  ];
+  const rect = (x0: number, y0: number, x1: number, y1: number) =>
+    Uint8Array.from({ length: w * h }, (_, i) => {
+      const x = i % w;
+      const y = (i - x) / w;
+      return x >= x0 && x < x1 && y >= y0 && y < y1 ? 1 : 0;
+    });
+
+  it('takes a rug on its zone, refuses one spread past it', () => {
+    expect(footprintFit(rect(30, 30, 70, 70), w, h, zone).ok).toBe(true);
+    const wide = footprintFit(rect(10, 30, 70, 70), w, h, zone);
+    expect(wide.ok).toBe(false);
+    expect(wide.outside).toBeGreaterThan(0.2);
+    expect(footprintFit(rect(30, 30, 50, 50), w, h, zone).ok).toBe(false); // covers a quarter
   });
 });

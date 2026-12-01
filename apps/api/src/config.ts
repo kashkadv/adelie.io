@@ -94,6 +94,8 @@ export const config = {
           output: Number(process.env['IMAGE_PRICE_OUTPUT'] ?? 120),
         },
         monthlyLimitUsd: Number(process.env['IMAGE_MONTHLY_LIMIT_USD'] ?? 10),
+        /** One more request when the rug left the owner's zone (ADR-0044); IMAGE_SIZE_RETRY=0 turns it off. */
+        sizeRetry: process.env['IMAGE_SIZE_RETRY'] !== '0',
       }
     : undefined,
   auth: {

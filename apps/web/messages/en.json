@@ -2345,7 +2345,7 @@
     "placePhoto": "Photo",
     "placePhotoHint": "Best: the whole product, from above or nearly, on a plain background. The top of the photo is the far edge on the floor; “Turn” rotates the product.",
     "placeExecutor": "Done by",
-    "placeExecutorHint": "Nano Banana Pro (Google, cloud): places the product from its photo with natural light and shadow; ≈ $0.14 a frame, ~30 s, no PC needed. PC — free, when it is on.",
+    "placeExecutorHint": "Nano Banana Pro (Google, cloud): places the product from its photo with natural light and shadow; ≈ $0.14 a frame (up to $0.28 when the rug left the zone and the request was repeated), ~30–60 s, no PC needed. PC — free, when it is on.",
     "executors": {
       "cloud": "Nano Banana Pro",
       "pc": "PC"

@@ -6,11 +6,10 @@ import { assetFile } from '../assets/storage.js';
 import { config } from '../config.js';
 import { PrismaService } from '../prisma.service.js';
 import {
-  applyHomography,
-  homography,
+  footprintFit,
   imageCostMicros,
+  insidePolygon,
   nearestAspect,
-  photoCornersOnArea,
   photoEdgeOnArea,
   placementPrompt,
   readGeminiImage,
@@ -31,10 +30,10 @@ const fromRaw = (r: Raw) =>
   sharp(r.data, { raw: { width: r.width, height: r.height, channels: 3 } });
 
 /**
- * The scene with the area outlined in magenta and the edge for the photo's top in cyan (the model's map): colours no
- * rug has, so whatever of them the model copies into the frame is found and taken out (`cleanLines`).
+ * The photo the model edits: the room with the zone tinted magenta and the edge for the photo's top in cyan (the
+ * owner's pick, 2026-12-01). The model lays the rug over the zone and removes the tint and the line itself.
  */
-export async function guideImage(scene: Buffer, corners: Pt[], topEdge: number) {
+export async function tintedZone(scene: Buffer, corners: Pt[], topEdge: number) {
   const meta = await sharp(scene).metadata();
   const w = meta.width!;
   const h = meta.height!;
@@ -42,7 +41,7 @@ export async function guideImage(scene: Buffer, corners: Pt[], topEdge: number) 
   const stroke = Math.max(3, Math.round(w / 350));
   const [a, b] = [px[topEdge]!, px[(topEdge + 1) % 4]!];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-<polygon points="${px.map((p) => p.join(',')).join(' ')}" fill="none" stroke="#ff00ff" stroke-width="${stroke}"/>
+<polygon points="${px.map((p) => p.join(',')).join(' ')}" fill="#ff00ff" fill-opacity="0.27"/>
 <line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#00ffff" stroke-width="${stroke * 2}"/>
 </svg>`;
   return sharp(scene)
@@ -51,10 +50,6 @@ export async function guideImage(scene: Buffer, corners: Pt[], topEdge: number) 
     .toBuffer();
 }
 
-/**
- * The mock-up: the product photo (trimmed to the product on a plain backdrop) pasted in perspective on the area, turned
- * as in the editor. It tells the model the size and orientation; its pixels are never kept.
- */
 /**
  * Where the product is on its photo (a plain studio backdrop trimmed off), as shares of the photo. The editor lays
  * exactly this part on the 4 corners, and the mock-up uses the same - owner, 2026-12-01: the editor showed the whole
@@ -79,66 +74,99 @@ export async function productBox(photo: Buffer) {
   }
 }
 
-export async function mockupImage(
-  scene: Buffer,
-  photo: Buffer,
-  corners: Pt[],
-  turn: Placement['turn'],
-) {
-  const room = await raw3(sharp(scene));
-  const box = await productBox(photo);
-  const trimmed = await sharp(photo)
-    .rotate()
-    .extract({
-      left: Math.round(box.x * box.width),
-      top: Math.round(box.y * box.height),
-      width: Math.max(1, Math.round(box.w * box.width)),
-      height: Math.max(1, Math.round(box.h * box.height)),
-    })
-    .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
-    .toBuffer();
-  const ph = await raw3(sharp(trimmed));
-  const dst = photoCornersOnArea(corners, turn).map(
-    ([x, y]) => [x * room.width, y * room.height] as Pt,
-  );
-  const src: Pt[] = [
-    [0, 0],
-    [ph.width, 0],
-    [ph.width, ph.height],
-    [0, ph.height],
-  ];
-  const inv = homography(dst, src);
-  if (!inv) throw new Error('corners: no area');
-  const xs = dst.map((p) => p[0]);
-  const ys = dst.map((p) => p[1]);
-  const x0 = Math.max(0, Math.floor(Math.min(...xs)));
-  const x1 = Math.min(room.width - 1, Math.ceil(Math.max(...xs)));
-  const y0 = Math.max(0, Math.floor(Math.min(...ys)));
-  const y1 = Math.min(room.height - 1, Math.ceil(Math.max(...ys)));
-  const out = Buffer.from(room.data);
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
-      const [u, v] = applyHomography(inv, x + 0.5, y + 0.5);
-      if (u < 0 || v < 0 || u >= ph.width - 1 || v >= ph.height - 1) continue;
-      const ui = Math.floor(u);
-      const vi = Math.floor(v);
-      const fu = u - ui;
-      const fv = v - vi;
-      const o = (y * room.width + x) * 3;
-      for (let c = 0; c < 3; c++) {
-        const p = (yy: number, xx: number) => ph.data[(yy * ph.width + xx) * 3 + c]!;
-        const top = p(vi, ui) * (1 - fu) + p(vi, ui + 1) * fu;
-        const bottom = p(vi + 1, ui) * (1 - fu) + p(vi + 1, ui + 1) * fu;
-        out[o + c] = Math.round(top * (1 - fv) + bottom * fv);
+/** A square max (dilate) or min (erode) filter of radius r on a 0/1 mask, separable. */
+function morph(m: Uint8Array, w: number, h: number, r: number, max: boolean): Uint8Array {
+  const pass = (src: Uint8Array, horizontal: boolean) => {
+    const out = new Uint8Array(src.length);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let v = max ? 0 : 1;
+        for (let d = -r; d <= r; d++) {
+          const xx = horizontal ? x + d : x;
+          const yy = horizontal ? y : y + d;
+          const s = xx < 0 || yy < 0 || xx >= w || yy >= h ? 0 : src[yy * w + xx]!;
+          v = max ? Math.max(v, s) : Math.min(v, s);
+        }
+        out[y * w + x] = v;
+      }
+    }
+    return out;
+  };
+  return pass(pass(m, true), false);
+}
+
+/**
+ * Where the model laid the rug: the blob that differs strongly from the room (the model keeps the room, re-drawing only
+ * fine detail), the one overlapping the zone most - at a quarter of the size. Then how it fits the owner's zone.
+ */
+export async function footprint(scene: Buffer, generated: Buffer, corners: Pt[]) {
+  const meta = await sharp(generated).metadata();
+  const w = Math.max(1, Math.round(meta.width! / 4));
+  const h = Math.max(1, Math.round(meta.height! / 4));
+  const small = (b: Buffer) => raw3(sharp(b).resize(w, h, { fit: 'fill' }).blur(1.5));
+  const [a, g] = await Promise.all([small(scene), small(generated)]);
+  let m: Uint8Array = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const d =
+      (Math.abs(a.data[i * 3]! - g.data[i * 3]!) +
+        Math.abs(a.data[i * 3 + 1]! - g.data[i * 3 + 1]!) +
+        Math.abs(a.data[i * 3 + 2]! - g.data[i * 3 + 2]!)) /
+      3;
+    m[i] = d > 20 ? 1 : 0;
+  }
+  m = morph(morph(m, w, h, 2, true), w, h, 2, false);
+  const zone = corners.map(([x, y]) => [x * w, y * h] as Pt);
+  // label the blobs; the rug is the one with the most pixels in the zone
+  const label = new Int32Array(w * h);
+  const overlap = [0];
+  const stack: number[] = [];
+  for (let i = 0; i < w * h; i++) {
+    if (!m[i] || label[i]) continue;
+    const id = overlap.length;
+    overlap.push(0);
+    label[i] = id;
+    stack.push(i);
+    while (stack.length) {
+      const j = stack.pop()!;
+      const x = j % w;
+      const y = (j - x) / w;
+      if (insidePolygon(zone, x + 0.5, y + 0.5)) overlap[id]!++;
+      for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) {
+        if (k >= 0 && k < w * h && m[k] && !label[k]) {
+          label[k] = id;
+          stack.push(k);
+        }
       }
     }
   }
-  return {
-    image: await fromRaw({ ...room, data: out })
-      .jpeg({ quality: 90 })
-      .toBuffer(),
-    photo: { w: ph.width, h: ph.height },
-  };
+  const best = overlap.indexOf(Math.max(...overlap));
+  const blob = Uint8Array.from(label, (l) => (best && l === best ? 1 : 0));
+  // its holes are the rug too: dark motifs on a dark floor differ little (the flower rug's leaves on wood, 2026-12-01)
+  const outside = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w;
+    const y = (i - x) / w;
+    if ((x === 0 || y === 0 || x === w - 1 || y === h - 1) && !blob[i]) {
+      outside[i] = 1;
+      stack.push(i);
+    }
+  }
+  while (stack.length) {
+    const j = stack.pop()!;
+    const x = j % w;
+    for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) {
+      if (k >= 0 && k < w * h && !blob[k] && !outside[k]) {
+        outside[k] = 1;
+        stack.push(k);
+      }
+    }
+  }
+  return footprintFit(
+    Uint8Array.from(outside, (o) => (o ? 0 : 1)),
+    w,
+    h,
+    zone,
+  );
 }
 
 /**
@@ -325,9 +353,9 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
       .jpeg({ quality: 90 })
       .toBuffer();
   const refIds = (p.refAssetIds ?? []).slice(0, MAX_REFS);
-  const [guide, mock, photo, refs] = await Promise.all([
-    guideImage(scene, corners, topEdge),
-    mockupImage(scene, photoFile, corners, p.turn),
+  const [zone, box, photo, refs] = await Promise.all([
+    tintedZone(scene, corners, topEdge),
+    productBox(photoFile),
     asPhoto(photoFile),
     Promise.all(refIds.map(async (id) => asPhoto(await fileOf(db, job.projectId, id)))),
   ]);
@@ -340,33 +368,26 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
     turn: p.turn,
     fringe: p.fringe,
     fringeCm: p.fringeCm,
-    photo: mock.photo,
+    // the product's own sides (not the backdrop's) decide which edges are long
+    photo: { w: box.w * box.width, h: box.h * box.height },
     notesEn: p.notesEn ?? '',
     refs: refs.length,
   });
   const aspect = nearestAspect(meta.width!, meta.height!);
-  // the room first, as the photo to edit (see placementPrompt)
-  const parts = [
-    part(scene),
-    part(guide),
-    part(mock.image),
-    part(photo),
-    ...refs.map(part),
-    { text: prompt },
-  ];
+  // the room with the tinted zone is the photo to edit (see placementPrompt)
+  const parts = [part(zone), part(photo), ...refs.map(part), { text: prompt }];
 
   const count = Math.max(1, Math.min(4, Number(p.count) || 1));
-  for (let n = 1; n <= count; n++) {
-    const current = await db.gpuJob.findUnique({ where: { id: jobId }, select: { status: true } });
-    if (current?.status !== 'running') return;
+  /** One request, logged in ai_run; null when the budget is spent (the job is failed then). */
+  const ask = async (n: number, attempt: number) => {
     const spent = await db.aiRun.aggregate({
       where: { projectId: job.projectId, provider: 'google', createdAt: { gte: monthStart() } },
       _sum: { costMicros: true },
     });
     if ((spent._sum.costMicros ?? 0) >= img.monthlyLimitUsd * 1e6) {
-      return fail(`the monthly image budget is spent ($${img.monthlyLimitUsd})`);
+      await fail(`the monthly image budget is spent ($${img.monthlyLimitUsd})`);
+      return null;
     }
-    await progress(Math.round((100 * (n - 1)) / count) + 3, null);
     const answer = await generate(parts, aspect, img);
     await db.aiRun.create({
       data: {
@@ -380,19 +401,48 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
         inputTokens: answer.usage.inputTokens,
         outputTokens: answer.usage.outputTokens,
         costMicros: imageCostMicros(answer.usage, img.price),
-        input: { jobId, number: n, prompt, aspect } as Prisma.InputJsonValue,
+        input: { jobId, number: n, attempt, prompt, aspect } as Prisma.InputJsonValue,
         output: Prisma.DbNull,
         error: answer.ok ? null : answer.error,
       },
     });
-    if (!answer.ok) return fail(`Nano Banana: ${answer.error}`);
-    await progress(Math.round((100 * (n - 0.3)) / count), 'uploading');
-    const shot = await cleanLines(scene, answer.data);
+    if (!answer.ok) {
+      await fail(`Nano Banana: ${answer.error}`);
+      return null;
+    }
+    return { data: answer.data, fit: await footprint(scene, answer.data, corners) };
+  };
+  for (let n = 1; n <= count; n++) {
+    const current = await db.gpuJob.findUnique({ where: { id: jobId }, select: { status: true } });
+    if (current?.status !== 'running') return;
+    await progress(Math.round((100 * (n - 1)) / count) + 3, null);
+    let made = await ask(n, 1);
+    if (!made) return;
+    // the size holds in about half of the frames (test 2026-12-01): one more try when the rug left the zone
+    if (!made.fit.ok && img.sizeRetry) {
+      await progress(Math.round((100 * (n - 0.6)) / count), null);
+      const again = await ask(n, 2);
+      if (!again) return;
+      const off = (f: { outside: number; covered: number }) => f.outside + (1 - f.covered);
+      if (off(again.fit) < off(made.fit)) made = again;
+    }
+    await progress(Math.round((100 * (n - 0.2)) / count), 'uploading');
+    const shot = await cleanLines(scene, made.data);
     await recordShot(db, job, {
       data: shot.image,
       mime: 'image/jpeg',
       number: n,
-      meta: { executor: 'cloud', model: img.model, linesCleaned: shot.cleaned, prompt },
+      meta: {
+        executor: 'cloud',
+        model: img.model,
+        linesCleaned: shot.cleaned,
+        footprint: {
+          outside: Math.round(made.fit.outside * 100) / 100,
+          covered: Math.round(made.fit.covered * 100) / 100,
+          ok: made.fit.ok,
+        },
+        prompt,
+      },
     });
   }
   await db.gpuJob.update({

@@ -57,6 +57,56 @@ export function applyHomography(h: number[], x: number, y: number): Pt {
   return [(h[0]! * x + h[1]! * y + h[2]!) / w, (h[3]! * x + h[4]! * y + h[5]!) / w];
 }
 
+/** The area grown (k > 1) around its middle. */
+export function grow(corners: Pt[], k: number): Pt[] {
+  const cx = corners.reduce((a, p) => a + p[0], 0) / corners.length;
+  const cy = corners.reduce((a, p) => a + p[1], 0) / corners.length;
+  return corners.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
+}
+
+export function insidePolygon(poly: Pt[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!;
+    const [xj, yj] = poly[j]!;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Whether the rug lies where the owner put it: of the blob that differs from the room (the rug), the share outside the
+ * zone (grown a little for loose strands and the shadow), and the share of the zone it covers.
+ */
+export function footprintFit(
+  blob: Uint8Array,
+  w: number,
+  h: number,
+  zone: Pt[],
+): { outside: number; covered: number; ok: boolean } {
+  const loose = grow(zone, 1.08);
+  let size = 0;
+  let out = 0;
+  let inZone = 0;
+  let zoneSize = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const z = insidePolygon(zone, x + 0.5, y + 0.5);
+      if (z) zoneSize++;
+      if (!blob[i]) continue;
+      size++;
+      if (z) inZone++;
+      else if (!insidePolygon(loose, x + 0.5, y + 0.5)) out++;
+    }
+  }
+  const outside = size ? out / size : 1;
+  const covered = zoneSize ? inZone / zoneSize : 0;
+  // tuned on 4 frames of the flower rug (2026-12-01): the two near the zone 8-9 % outside and 79-80 % covered, the
+  // two that spread 16 % and 28 % outside
+  return { outside, covered, ok: outside < 0.12 && covered > 0.7 };
+}
+
 /** The aspect ratios Nano Banana makes; the frame is asked in the one nearest to the scene's. */
 export const ASPECTS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 
@@ -114,17 +164,18 @@ export function volumeText(baseMm: number, pileMm: number): string {
   return (
     `It is a thick, plush long-pile rug: its wool pile stands about ${cmText(pileMm)} high above the floor, full and ` +
     'fluffy, with deep shading between the strands and a soft shadow under the rug - it must look high and soft, ' +
-    'never flat. The outline is where its base lies; only the tips of the strands may reach a little past it.'
+    'never flat. The zone is where its base lies; only the tips of the strands may reach a little past it.'
   );
 }
 
 /**
- * The words for the model - the owner's pick of three, tested 2026-12-01 on a gunia (200x220) in the chalet room, the
- * same corners: framed as an EDIT of the room photo, the outline named the rug's exact footprint first, the mock-up
- * the exact position (not "a guide"), and the size said to BE the outline. Variants 1 and 2 lay inside the outline
- * exactly; the mock-up as the photo to edit spread wide again; the earlier wording (product photo first, "flat only as
- * a guide", centimetres alone, a long volume description) laid it twice as wide in the middle of the room.
- * Images: 1 the room, 2 the room with the outline, 3 the mock-up, 4 the main photo, 5.. close-ups (optional).
+ * The words for the model - the owner's pick (test 2026-12-01, the flower rug in the wood-floor room, Pro): ONE room
+ * photo with the zone tinted magenta and the edge for the photo's top in cyan; the model lays the rug over the zone and
+ * removes the tint and the line itself. Earlier: a clean room, the room with an outline and a mock-up with the photo
+ * pasted in - the model kept the size best but reused the pasted pixels (a flat "sticker" with a white rim), and now
+ * and then copied the outline into the frame. With the tint no lines were left in 4 of 4 frames and the rug was really
+ * drawn; the size held in about half of them - the server checks it and asks once more (`footprint`).
+ * Images: 1 the room with the tinted zone, 2 the main photo, 3.. close-ups (optional).
  */
 export function placementPrompt(p: PromptInput): string {
   const long = Math.max(p.widthCm, p.lengthCm);
@@ -135,23 +186,24 @@ export function placementPrompt(p: PromptInput): string {
     fringed.length === 0
       ? 'It has no fringe.'
       : `It has a fringe about ${p.fringeCm} cm long ONLY on its two ${p.fringe === 'short' ? 'short ends' : 'long edges'} ` +
-        `(${fringed.map((e) => EDGE_WORDS[photoEdgeOnArea(e, p.turn)]).join(' and ')} of the outline); the other two edges are plain.`;
+        `(${fringed.map((e) => EDGE_WORDS[photoEdgeOnArea(e, p.turn)]).join(' and ')} of the zone); the other two edges are plain.`;
   return [
-    'Edit image 1 (a room photo). Put the handmade wool rug shown in image 4 on the floor so that it lies EXACTLY',
-    "inside the magenta outline drawn in image 2: the outline is the rug's footprint - its four corners are the rug's",
-    `four corners. The rug is ${short} x ${long} cm, which is exactly the size of that outline in this room. Do not`,
-    'make it larger, smaller, or move it. Image 3 shows the same footprint with the flat rug photo pasted in: match',
-    'that position, size and perspective exactly. The cyan line in image 2 is where the top edge of image 4 goes.',
+    'Edit image 1, a room photo where a zone of the floor is tinted magenta. Put the handmade wool rug of image 2 on',
+    "the floor so that it covers EXACTLY the tinted zone: the zone's four corners are the rug's four corners. The rug",
+    `is ${short} x ${long} cm, which is exactly the size of that zone in this room; do not make it larger, smaller, or`,
+    'move it. The cyan line marks the edge where the top of image 2 goes.',
     refs === 1
-      ? 'Image 5 is a close-up of the same rug, for its texture only.'
+      ? 'Image 3 is a close-up of the same rug, for its texture only.'
       : refs > 1
-        ? `Images 5-${4 + refs} are close-ups of the same rug, for its texture only.`
+        ? `Images 3-${2 + refs} are close-ups of the same rug, for its texture only.`
         : '',
+    'Keep the rug identical to image 2: the same drawing - every shape in the same place, size and colour - and the',
+    'same wool texture and colours.',
     volumeText(p.baseMm, p.pileMm),
     fringeText,
     p.notesEn,
-    'Image 2 is only a map for you: the result must contain no outline, no coloured lines and no marks of any kind.',
-    'Keep everything else in image 1 unchanged.',
+    'Then remove the tint and the cyan line completely: in the result there is no tint, no coloured lines and no marks',
+    'at all. Keep everything else in the room unchanged.',
   ]
     .filter(Boolean)
     .join(' ');
