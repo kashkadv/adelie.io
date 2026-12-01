@@ -191,11 +191,13 @@ export async function keepRoom(scene: Buffer, generated: Buffer, corners: Pt[]) 
           Math.abs(a.data[i * 3 + 1]! - b.data[i * 3 + 1]!) +
           Math.abs(a.data[i * 3 + 2]! - b.data[i * 3 + 2]!)) /
         3;
-      m[i] = d > 10 && insidePolygon(near, x + 0.5, y + 0.5) ? 1 : 0;
+      // 8 of 255 after blur: the product and its shadow; the model's re-drawn fine detail stays below
+      m[i] = d > 8 && insidePolygon(near, x + 0.5, y + 0.5) ? 1 : 0;
     }
   }
   m = largestBlob(morph(morph(m, w, h, 2, true), w, h, 2, false), w, h);
-  m = morph(m, w, h, 2, true);
+  // grown a little more: the soft shadow under a thick product's edges stays the model's
+  m = morph(m, w, h, 3, true);
   const kept = m.reduce((s, v) => s + v, 0) / (w * h);
   const areaShare = polygonArea(corners);
   // the model did not put the product where asked (or nothing differs): the frame as the model made it

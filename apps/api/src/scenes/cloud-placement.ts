@@ -123,6 +123,23 @@ export interface PromptInput {
 export const MAX_REFS = 5;
 
 /**
+ * How thick it looks. Owner, 2026-12-01: a gunia placed at "10 mm" looked a little flat - the model takes the number
+ * literally, and the mock-up is flat; a thick product is described as volume, not only as millimetres.
+ */
+export function volumeText(mm: number): string {
+  if (mm < 8)
+    return `It is a thin product, about ${mm} mm thick, lying flat and close to the floor.`;
+  if (mm < 25)
+    return `It is about ${mm} mm thick: its edges are visibly raised above the floor, with a thin soft side and a soft shadow under them.`;
+  const cm = Math.round(mm / 5) / 2;
+  return (
+    `It is a thick high-pile product: the pile stands about ${cm} cm above the floor. Show its full volume - ` +
+    'raised, rounded, irregular edges with the pile hanging over them, depth and shading inside the pile, and a soft ' +
+    'shadow under the edges on the floor. It must not look flat or printed on the floor.'
+  );
+}
+
+/**
  * The words for the model. Tested 2026-12-01: without saying where the photo's top goes the model redraws a free
  * pattern (leaves moved, once mirrored); with the area, the top edge and the mock-up it kept the drawing and the size.
  */
@@ -147,10 +164,11 @@ export function placementPrompt(p: PromptInput): string {
         ? `Images 2-${1 + refs} are more photos of the SAME product (other views, close-ups): use them only for the texture, edges and colours.`
         : '',
     `Image ${room} is a room. Image ${room + 1} is the same room with the target area on the floor outlined in red; the blue line marks the edge where the TOP of the main product photo goes.`,
-    `Image ${room + 2} is a rough mock-up: the main photo pasted flat into exactly that area. It shows the exact position, size, orientation and perspective the product must have.`,
+    `Image ${room + 2} is a rough mock-up: the main photo pasted flat into exactly that area. It shows the exact position, size, orientation and perspective the product must have - it is flat only as a guide, the real product has its own thickness.`,
     `Place exactly this product lying flat on the floor of image ${room} so that its outline matches the red area and the mock-up: the same corners, not larger, not smaller, not moved.`,
     `Orientation: the top of the main photo is at ${top}, as in the mock-up; do not rotate or mirror it.`,
     'Keep the product identical to image 1: the same drawing - every shape in the same place, size and colour - the same pile or weave texture and the same colours.',
+    volumeText(p.thicknessMm),
     fringeText,
     p.notesEn,
     "A soft contact shadow, the room's light on the product. Do not draw any lines or marks. Do not change anything else in the room. Photorealistic interior photo.",

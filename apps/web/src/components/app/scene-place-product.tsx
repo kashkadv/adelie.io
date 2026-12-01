@@ -488,8 +488,9 @@ export function PlaceProduct({
               />
             </label>
             <label className="block w-32">
-              <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
                 {t('placeThickness')}
+                <InfoTip text={t('placeThicknessHint')} />
               </span>
               <input
                 className="field"

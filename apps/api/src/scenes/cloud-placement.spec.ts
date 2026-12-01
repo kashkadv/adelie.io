@@ -9,6 +9,7 @@ import {
   photoEdgeOnArea,
   placementPrompt,
   readGeminiImage,
+  volumeText,
   type Pt,
 } from './cloud-placement.js';
 
@@ -118,5 +119,14 @@ describe('readGeminiImage', () => {
         candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'no' }] } }],
       }),
     ).toMatchObject({ ok: false, error: 'no image (STOP): no' });
+  });
+});
+
+describe('volumeText', () => {
+  it('describes a thick product as volume, a thin one as flat', () => {
+    expect(volumeText(4)).toContain('thin product');
+    expect(volumeText(10)).toContain('edges are visibly raised');
+    expect(volumeText(50)).toContain('pile stands about 5 cm above the floor');
+    expect(volumeText(50)).toContain('must not look flat');
   });
 });
