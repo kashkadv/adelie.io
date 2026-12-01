@@ -55,8 +55,8 @@ describe('homography', () => {
 
 describe('placementPrompt', () => {
   const base = {
-    widthCm: 150,
-    lengthCm: 200,
+    widthCm: 200,
+    lengthCm: 220,
     baseMm: 6,
     pileMm: 0,
     turn: 0 as const,
@@ -67,25 +67,25 @@ describe('placementPrompt', () => {
     refs: 0,
   };
 
-  it('says the size, where the top goes and that there is no fringe', () => {
+  it("is an edit of the room, the outline the rug's footprint and its size", () => {
     const p = placementPrompt(base);
-    expect(p).toContain('150 x 200 cm');
-    expect(p).toContain('the top of the main photo is at the far edge');
+    expect(p.startsWith('Edit image 1 (a room photo).')).toBe(true);
+    expect(p).toContain("the outline is the rug's footprint");
+    expect(p).toContain('200 x 220 cm, which is exactly the size of that outline');
+    expect(p).toContain('top edge of image 4');
     expect(p).toContain('no fringe');
-    expect(p).toContain('Image 2 is a room');
+    expect(p).not.toContain('close-up');
   });
 
-  it('numbers the images after the extra product photos', () => {
-    const p = placementPrompt({ ...base, refs: 2 });
-    expect(p).toContain('Images 2-3 are more photos of the SAME product');
-    expect(p).toContain('Image 4 is a room. Image 5 is the same room');
-    expect(p).toContain('Image 6 is a rough mock-up');
+  it('names the close-ups after the main photo', () => {
+    expect(placementPrompt({ ...base, refs: 1 })).toContain('Image 5 is a close-up');
+    expect(placementPrompt({ ...base, refs: 2 })).toContain('Images 5-6 are close-ups');
   });
 
-  it('names the fringed edges in the area', () => {
+  it('names the fringed edges of the outline', () => {
     const p = placementPrompt({ ...base, fringe: 'short', fringeCm: 6, turn: 90 });
     expect(p).toContain('ONLY on its two short ends');
-    expect(p).toContain('the left edge and the right edge');
+    expect(p).toContain('the left edge and the right edge of the outline');
   });
 });
 
@@ -124,12 +124,10 @@ describe('readGeminiImage', () => {
 });
 
 describe('volumeText', () => {
-  it('tells the base and the pile apart', () => {
-    expect(volumeText(4, 0)).toContain('no pile - a flat weave');
-    expect(volumeText(10, 0)).toContain('edges stand visibly above the floor');
-    expect(volumeText(5, 10)).toContain('short dense pile about 10 mm');
-    const gunia = volumeText(5, 60);
-    expect(gunia).toContain('strands about 6 cm long');
-    expect(gunia).toContain('must not look flat');
+  it('tells the base and the pile apart, the overhang kept short', () => {
+    expect(volumeText(4, 0)).toContain('flat weave');
+    expect(volumeText(10, 0)).toContain('edges stand a little above the floor');
+    expect(volumeText(5, 10)).toContain('short dense pile');
+    expect(volumeText(5, 60)).toContain('hang over the edges by a few centimetres only');
   });
 });

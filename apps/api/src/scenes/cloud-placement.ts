@@ -116,62 +116,56 @@ export interface PromptInput {
 /** Extra product photos per request: with the main photo, the room, the map and the mock-up - within Gemini's 14. */
 export const MAX_REFS = 5;
 
-const cmText = (mm: number) => `${Math.round(mm / 5) / 2} cm`;
-
 /**
- * How thick it looks - the base and the pile apart (owner, 2026-12-01: a gunia placed at "10 mm" looked a little flat;
- * a gunia's base is thin and its pile long, a lizhnyk is all base). The model takes millimetres literally and the
- * mock-up is flat, so the pile is described as volume.
+ * How thick it looks - the base and the pile apart (owner, 2026-12-01: "two parts - the base's thickness and the pile's
+ * height"). Said as what is seen, not as millimetres the model takes literally; strands overhang "a few centimetres
+ * only" - a long free description of volume made the model lay a large hero rug wherever it liked.
  */
 export function volumeText(baseMm: number, pileMm: number): string {
-  const base =
-    baseMm < 8
-      ? `Its woven base is thin, about ${baseMm} mm`
-      : `Its woven base is about ${baseMm} mm thick: the edges stand visibly above the floor with a soft side`;
+  const base = baseMm >= 8 ? ' Its edges stand a little above the floor.' : '';
   if (pileMm <= 0)
-    return `${base}; it has no pile - a flat weave lying close to the floor, with a soft shadow under its edges.`;
+    return `It is a flat weave: it lies close to the floor, with a soft shadow under its edges.${base}`;
   if (pileMm < 20)
-    return `${base}, with a short dense pile about ${pileMm} mm high on top: a soft surface with a little depth and a soft shadow under the edges.`;
+    return `It has a short dense pile: a soft surface with a little depth and a soft shadow under its edges.${base}`;
   return (
-    `${base}, with a long shaggy pile: strands about ${cmText(pileMm)} long standing up from it and lying over each other. ` +
-    'Show its full volume - raised, rounded, irregular edges with strands hanging over them onto the floor, depth and ' +
-    'shading between the strands, and a soft shadow under the edges. It must not look flat or printed on the floor.'
+    'It is a long-pile rug: its wool strands rise above the floor and hang over the edges by a few centimetres ' +
+    'only, with a soft shadow under them.'
   );
 }
 
 /**
- * The words for the model. Tested 2026-12-01: without saying where the photo's top goes the model redraws a free
- * pattern (leaves moved, once mirrored); with the area, the top edge and the mock-up it kept the drawing and the size.
+ * The words for the model - the owner's pick of three, tested 2026-12-01 on a gunia (200x220) in the chalet room, the
+ * same corners: framed as an EDIT of the room photo, the outline named the rug's exact footprint first, the mock-up
+ * the exact position (not "a guide"), and the size said to BE the outline. Variants 1 and 2 lay inside the outline
+ * exactly; the mock-up as the photo to edit spread wide again; the earlier wording (product photo first, "flat only as
+ * a guide", centimetres alone, a long volume description) laid it twice as wide in the middle of the room.
+ * Images: 1 the room, 2 the room with the outline, 3 the mock-up, 4 the main photo, 5.. close-ups (optional).
  */
 export function placementPrompt(p: PromptInput): string {
   const long = Math.max(p.widthCm, p.lengthCm);
   const short = Math.min(p.widthCm, p.lengthCm);
-  const top = EDGE_WORDS[photoEdgeOnArea(0, p.turn)];
   const fringed = fringeEdges(p.fringe, p.photo);
+  const refs = Math.max(0, Math.min(MAX_REFS, Math.round(p.refs)));
   const fringeText =
     fringed.length === 0
-      ? 'It has no fringe: all its edges are plain, exactly as in the photo.'
+      ? 'It has no fringe.'
       : `It has a fringe about ${p.fringeCm} cm long ONLY on its two ${p.fringe === 'short' ? 'short ends' : 'long edges'} ` +
-        `(in the area: ${fringed.map((e) => EDGE_WORDS[photoEdgeOnArea(e, p.turn)]).join(' and ')}); ` +
-        'the other two edges are plain.';
-  const refs = Math.max(0, Math.min(MAX_REFS, Math.round(p.refs)));
-  const room = 2 + refs;
+        `(${fringed.map((e) => EDGE_WORDS[photoEdgeOnArea(e, p.turn)]).join(' and ')} of the outline); the other two edges are plain.`;
   return [
-    `Image 1 is the main photo of a handmade wool product (a rug) seen from above, ${short} x ${long} cm.`,
+    'Edit image 1 (a room photo). Put the handmade wool rug shown in image 4 on the floor so that it lies EXACTLY',
+    "inside the red outline drawn in image 2: the outline is the rug's footprint - its four corners are the rug's",
+    `four corners. The rug is ${short} x ${long} cm, which is exactly the size of that outline in this room. Do not`,
+    'make it larger, smaller, or move it. Image 3 shows the same footprint with the flat rug photo pasted in: match',
+    'that position, size and perspective exactly. The blue line in image 2 is where the top edge of image 4 goes.',
     refs === 1
-      ? 'Image 2 is another photo of the SAME product (another view or a close-up): use it only for the texture, edges and colours.'
+      ? 'Image 5 is a close-up of the same rug, for its texture only.'
       : refs > 1
-        ? `Images 2-${1 + refs} are more photos of the SAME product (other views, close-ups): use them only for the texture, edges and colours.`
+        ? `Images 5-${4 + refs} are close-ups of the same rug, for its texture only.`
         : '',
-    `Image ${room} is a room. Image ${room + 1} is the same room with the target area on the floor outlined in red; the blue line marks the edge where the TOP of the main product photo goes.`,
-    `Image ${room + 2} is a rough mock-up: the main photo pasted flat into exactly that area. It shows the exact position, size, orientation and perspective the product must have - it is flat only as a guide, the real product has its own thickness.`,
-    `Place exactly this product lying flat on the floor of image ${room} so that its outline matches the red area and the mock-up: the same corners, not larger, not smaller, not moved.`,
-    `Orientation: the top of the main photo is at ${top}, as in the mock-up; do not rotate or mirror it.`,
-    'Keep the product identical to image 1: the same drawing - every shape in the same place, size and colour - the same pile or weave texture and the same colours.',
     volumeText(p.baseMm, p.pileMm),
     fringeText,
     p.notesEn,
-    "A soft contact shadow, the room's light on the product. Do not draw any lines or marks. Do not change anything else in the room. Photorealistic interior photo.",
+    'Keep everything else in image 1 unchanged, and draw no lines.',
   ]
     .filter(Boolean)
     .join(' ');

@@ -414,12 +414,13 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
     refs: refs.length,
   });
   const aspect = nearestAspect(meta.width!, meta.height!);
+  // the room first, as the photo to edit (see placementPrompt)
   const parts = [
-    part(photo),
-    ...refs.map(part),
     part(scene),
     part(guide),
     part(mock.image),
+    part(photo),
+    ...refs.map(part),
     { text: prompt },
   ];
 
