@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyHomography,
+  kindText,
+  productKind,
   footprintFit,
   fringeEdges,
   homography,
@@ -162,5 +164,20 @@ describe('footprintFit', () => {
     expect(wide.ok).toBe(false);
     expect(wide.outside).toBeGreaterThan(0.2);
     expect(footprintFit(rect(30, 30, 50, 50), w, h, zone).ok).toBe(false); // covers a quarter
+  });
+});
+
+describe('productKind', () => {
+  it('tells a runner from a rug by its proportions', () => {
+    expect(productKind(70, 150)).toBe('runner');
+    expect(productKind(160, 80)).toBe('runner');
+    expect(productKind(120, 180)).toBe('rug');
+    expect(productKind(150, 200)).toBe('rug');
+  });
+
+  it('gives a runner its own words, a rug the general ones', () => {
+    expect(kindText('runner', 80, 160)).toContain('narrow RUNNER');
+    expect(kindText('runner', 80, 160)).toContain('2 times as long as it is wide');
+    expect(kindText('rug', 120, 180)).not.toContain('RUNNER');
   });
 });

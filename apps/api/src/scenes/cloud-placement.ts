@@ -178,6 +178,29 @@ export function volumeText(baseMm: number, pileMm: number): string {
  * shape gives the footprint with nothing to copy.
  * Images: 1 the room, 2 the map, 3 the main photo, 4.. close-ups (optional).
  */
+/** Product kinds that get their own words (owner, 2026-12-01: "different prompts for different products"). */
+export type ProductKind = 'rug' | 'runner';
+
+/**
+ * A runner when the long side is 1.8x the short one or more. Narrow zones came out much wider (a 70x150 and an 80x160
+ * runner laid ~2x wide, 2026-12-01) while a 120x180 rug lay exactly: to the model a rug before a sofa is a wide rug.
+ */
+export const productKind = (widthCm: number, lengthCm: number): ProductKind =>
+  Math.max(widthCm, lengthCm) >= 1.8 * Math.min(widthCm, lengthCm) ? 'runner' : 'rug';
+
+/** The kind's own words: what the product is and the shape to keep. */
+export function kindText(kind: ProductKind, short: number, long: number): string {
+  if (kind === 'runner') {
+    const times = Math.round((long / short) * 10) / 10;
+    return (
+      `It is a narrow RUNNER (a long hallway rug), ${times} times as long as it is wide - much narrower than a usual ` +
+      'living-room rug. Keep it that narrow: its width is exactly the short side of the magenta shape, never wider; ' +
+      'its length runs along the long side of the shape. Do not turn it into a wide rug.'
+    );
+  }
+  return 'It is a rug of these proportions; keep its width and length exactly as the shape shows.';
+}
+
 export function placementPrompt(p: PromptInput): string {
   const long = Math.max(p.widthCm, p.lengthCm);
   const short = Math.min(p.widthCm, p.lengthCm);
@@ -193,6 +216,7 @@ export function placementPrompt(p: PromptInput): string {
     "the solid magenta shape is in image 2: the magenta shape is the rug's exact footprint - its four corners are the",
     `rug's four corners. The rug is ${short} x ${long} cm, which is exactly the size of that shape in this room. Do not`,
     'make it larger, wider, smaller, do not rotate or move it.',
+    kindText(productKind(p.widthCm, p.lengthCm), short, long),
     "The rug must stay within the magenta shape: it may reach past its edges by no more than 10-15% of the shape's size",
     '(fringe and pile tips included), never more. If you are unsure, keep it slightly smaller rather than larger.',
     `Orientation: the top edge of image 3 lies along ${EDGE_WORDS[photoEdgeOnArea(0, p.turn)]} of the shape, and its`,
