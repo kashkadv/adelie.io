@@ -53,19 +53,36 @@ describe('zoneShape', () => {
   });
 
   it('tells a quad that cannot lie on the floor as a rectangle', () => {
+    // level far and near edges, both sides leaning hard the same way: they meet far off to the side
     const q: Pt[] = [
-      [800, 700],
-      [1000, 700],
-      [1500, 1000],
-      [780, 1010],
+      [700, 700],
+      [900, 700],
+      [600, 1000],
+      [300, 1000],
     ];
-    expect(zoneShape(q, W, H)!.skewed || zoneShape(q, W, H)!.measured).toBe(true);
+    expect(zoneShape(q, W, H)!.skewed).toBe(true);
+    // a rug simply lying right of the middle, its left side nearly upright, is no skew
+    const right = photograph(150, 200, { f: typicalFocal(W, H), yawDeg: 0, at: [120, 350] });
+    expect(zoneShape(right, W, H)!.skewed).toBe(false);
+  });
+
+  it('keeps to the typical lens when the far and near edges are nearly level (a pixel would swing a measured one)', () => {
+    // the owner's zone from the screenshot of 2026-12-01: read "200 x 63 cm" with a lens taken from a 1-2° tilt
+    const q: Pt[] = [
+      [350, 327],
+      [575, 320],
+      [722, 473],
+      [262, 498],
+    ];
+    const s = zoneShape(q, 1061, 707)!;
+    expect(s.measured).toBe(false);
+    expect(200 / s.ratio).toBeGreaterThan(300); // deep, as it looks - not 63
   });
 });
 
 describe('fitDepth', () => {
   it('moves the near corners so the zone takes the product proportions, the far edge kept', () => {
-    const q = photograph(150, 300, { f: 1300, yawDeg: 20 });
+    const q = photograph(150, 300, { f: 1300, yawDeg: 35 });
     const fitted = fitDepth(q, W, H, 150 / 200)!;
     expect(fitted[0]).toEqual(q[0]);
     expect(fitted[1]).toEqual(q[1]);

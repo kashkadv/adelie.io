@@ -78,18 +78,43 @@ export function zoneShape(corners: Pt[], w: number, h: number): ZoneShape | null
     number,
     number,
   ];
-  // the two sides are at right angles on the floor: (h11 h12 + h21 h22) / f^2 + h31 h32 = 0
-  const tiny = 1e-9 * Math.max(w, h);
+  // The lens from the corners themselves - the two sides at right angles on the floor:
+  // (h11 h12 + h21 h22) / f^2 + h31 h32 = 0. Only when BOTH pairs of opposite edges clearly converge: with the far and
+  // near edges nearly parallel (a zone facing the camera) a pixel's slip changes that lens many times over - owner,
+  // 2026-12-01: a zone 1-2° off level read "200 x 63 cm". Then a typical lens, an estimate.
   let f = typicalFocal(w, h);
   let measured = false;
   let skewed = false;
-  if (Math.abs(h31 * h32) > tiny * 1e-6) {
+  const converge = (a: Pt, b: Pt, c: Pt, d: Pt) => {
+    const t1 = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const t2 = Math.atan2(c[1] - d[1], c[0] - d[0]);
+    let diff = Math.abs(t1 - t2) % Math.PI;
+    if (diff > Math.PI / 2) diff = Math.PI - diff;
+    return diff > (5 * Math.PI) / 180;
+  };
+  const [p0, p1, p2, p3] = q as [Pt, Pt, Pt, Pt];
+  if (converge(p0, p1, p2, p3) && converge(p0, p3, p2, p1)) {
     const f2 = -(h11 * h12 + h21 * h22) / (h31 * h32);
     const long = Math.max(w, h);
-    if (f2 > 0 && Math.sqrt(f2) > 0.25 * long && Math.sqrt(f2) < 4 * long) {
+    if (f2 > 0 && Math.sqrt(f2) > 0.3 * long && Math.sqrt(f2) < 3 * long) {
       f = Math.sqrt(f2);
       measured = true;
     } else if (f2 <= 0) skewed = true;
+  } else {
+    // A zone facing the camera: its far and near edges level, so its sides run straight away from the camera and meet
+    // on the horizon above the photo's middle. Meeting far to one side, they cannot be a rug lying there (the chalet
+    // zone of 2026-12-01: one side upright, the other leaning out).
+    const [x0, y0] = p0;
+    const [x3, y3] = p3;
+    const [x1, y1] = p1;
+    const [x2, y2] = p2;
+    const den = (x0 - x3) * (y1 - y2) - (y0 - y3) * (x1 - x2);
+    if (Math.abs(den) > 1e-9) {
+      const a = x0 * y3 - y0 * x3;
+      const b = x1 * y2 - y1 * x2;
+      const vx = (a * (x1 - x2) - (x0 - x3) * b) / den;
+      if (Math.abs(vx) > 0.3 * w) skewed = true;
+    }
   }
   const n1 = Math.hypot(h11 / f, h21 / f, h31);
   const n2 = Math.hypot(h12 / f, h22 / f, h32);
