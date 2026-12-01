@@ -355,354 +355,361 @@ export function PlaceProduct({
         </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 items-center justify-center px-4">
-        <div
-          ref={stage}
-          data-stage
-          className="relative touch-none overflow-hidden select-none"
-          onPointerMove={move}
-          onPointerUp={() => setDrag(null)}
-          onPointerCancel={() => setDrag(null)}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element -- served by the API with the session cookie */}
-          <img
-            src={src}
-            alt={title}
-            draggable={false}
-            className="block h-auto max-h-[calc(100dvh-19rem)] w-auto max-w-full"
-          />
-          {photo && (
-            // eslint-disable-next-line @next/next/no-img-element -- the product's own photo (its shop's CDN or the API)
-            <img
-              key={photoKey(photo)}
-              src={photoSrc(photo)}
-              alt=""
-              draggable={false}
-              onLoad={(e) =>
-                setPhotoSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
-              }
-              className="pointer-events-none absolute top-0 left-0 max-w-none origin-top-left opacity-80"
-              style={
-                transform && photoSize
-                  ? { width: photoSize.w, height: photoSize.h, transform }
-                  : { visibility: 'hidden' }
-              }
-            />
-          )}
-          <svg
-            viewBox="0 0 1 1"
-            preserveAspectRatio="none"
-            className="absolute inset-0 h-full w-full overflow-visible"
+      {/* the room on the left, the form beside it (owner, 2026-12-01: a form under the photo shrank the room and
+          covered the floor where the product goes); on a narrow screen the form goes under the room */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 lg:flex-row lg:overflow-hidden">
+        <div className="flex min-w-0 shrink-0 items-center justify-center lg:min-h-0 lg:flex-1 lg:shrink">
+          <div
+            ref={stage}
+            data-stage
+            className="relative max-w-full touch-none overflow-hidden select-none"
+            onPointerMove={move}
+            onPointerUp={() => setDrag(null)}
+            onPointerCancel={() => setDrag(null)}
           >
-            <polygon
-              points={poly}
-              data-i={4}
-              onPointerDown={grab}
-              className="cursor-move"
-              fill="transparent"
-              stroke="white"
-              strokeWidth={1.5}
-              strokeDasharray="6 4"
-              vectorEffect="non-scaling-stroke"
+            {/* eslint-disable-next-line @next/next/no-img-element -- served by the API with the session cookie */}
+            <img
+              src={src}
+              alt={title}
+              draggable={false}
+              className="block h-auto max-h-[60dvh] w-auto max-w-full lg:max-h-[calc(100dvh-6rem)]"
             />
-            {/* the far edge, so the owner sees which side is the photo's top */}
-            <line
-              x1={corners[0]![0]}
-              y1={corners[0]![1]}
-              x2={corners[1]![0]}
-              y2={corners[1]![1]}
-              stroke="var(--mask)"
-              strokeWidth={3}
-              vectorEffect="non-scaling-stroke"
-              pointerEvents="none"
-            />
-            {strands.map(([[x1, y1], [x2, y2]], i) => (
-              <line
-                key={i}
-                x1={x1}
-                y1={y1}
-                x2={x2}
-                y2={y2}
+            {photo && (
+              // eslint-disable-next-line @next/next/no-img-element -- the product's own photo (its shop's CDN or the API)
+              <img
+                key={photoKey(photo)}
+                src={photoSrc(photo)}
+                alt=""
+                draggable={false}
+                onLoad={(e) =>
+                  setPhotoSize({
+                    w: e.currentTarget.naturalWidth,
+                    h: e.currentTarget.naturalHeight,
+                  })
+                }
+                className="pointer-events-none absolute top-0 left-0 max-w-none origin-top-left opacity-80"
+                style={
+                  transform && photoSize
+                    ? { width: photoSize.w, height: photoSize.h, transform }
+                    : { visibility: 'hidden' }
+                }
+              />
+            )}
+            <svg
+              viewBox="0 0 1 1"
+              preserveAspectRatio="none"
+              className="absolute inset-0 h-full w-full overflow-visible"
+            >
+              <polygon
+                points={poly}
+                data-i={4}
+                onPointerDown={grab}
+                className="cursor-move"
+                fill="transparent"
                 stroke="white"
                 strokeWidth={1.5}
-                strokeLinecap="round"
+                strokeDasharray="6 4"
+                vectorEffect="non-scaling-stroke"
+              />
+              {/* the far edge, so the owner sees which side is the photo's top */}
+              <line
+                x1={corners[0]![0]}
+                y1={corners[0]![1]}
+                x2={corners[1]![0]}
+                y2={corners[1]![1]}
+                stroke="var(--mask)"
+                strokeWidth={3}
                 vectorEffect="non-scaling-stroke"
                 pointerEvents="none"
               />
+              {strands.map(([[x1, y1], [x2, y2]], i) => (
+                <line
+                  key={i}
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke="white"
+                  strokeWidth={1.5}
+                  strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+              ))}
+            </svg>
+            {corners.map(([x, y], i) => (
+              <button
+                key={i}
+                type="button"
+                aria-label={`${i + 1}`}
+                data-i={i}
+                onPointerDown={grab}
+                className="absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-black/50 shadow-md active:cursor-grabbing"
+                style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+              />
             ))}
-          </svg>
-          {corners.map(([x, y], i) => (
-            <button
-              key={i}
-              type="button"
-              aria-label={`${i + 1}`}
-              data-i={i}
-              onPointerDown={grab}
-              className="absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-black/50 shadow-md active:cursor-grabbing"
-              style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
-            />
-          ))}
+          </div>
         </div>
-      </div>
 
-      <div className="px-4 py-4">
-        <div className="glass glass-strong mx-auto grid max-w-4xl gap-3 rounded-[28px] p-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-60 flex-[2_1_16rem]">
-              <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
-                {t('placeProduct')}
-              </span>
-              <Select
-                ariaLabel={t('placeProduct')}
-                value={productId}
-                onChange={(id) => {
-                  setProductId(id);
-                  setPhotos([]);
-                  setPhoto(null);
-                  setPhotoSize(null);
-                  void loadPhotos(id);
-                }}
-                placeholder={t('placeProduct')}
-                searchable
-                searchPlaceholder={t('placeProductSearch')}
-                emptyText={t('placeNone')}
-                options={catalogue.map((c) => ({ value: c.id, label: c.title, hint: c.channel }))}
-              />
-            </div>
-            <label className="block w-32">
-              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
-                {t('placeWidth')}
-                <InfoTip text={t('placeSizeHint')} />
-              </span>
-              <input
-                className="field"
-                inputMode="numeric"
-                value={width}
-                onChange={(e) => setWidth(digits(e.target.value))}
-              />
-            </label>
-            <label className="block w-32">
-              <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
-                {t('placeLength')}
-              </span>
-              <input
-                className="field"
-                inputMode="numeric"
-                value={length}
-                onChange={(e) => setLength(digits(e.target.value))}
-              />
-            </label>
-            <label className="block w-32">
-              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
-                {t('placeBase')}
-                <InfoTip text={t('placeBaseHint')} />
-              </span>
-              <input
-                className="field"
-                inputMode="numeric"
-                value={baseMm}
-                onChange={(e) => setBaseMm(digits(e.target.value))}
-              />
-            </label>
-            <label className="block w-32">
-              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
-                {t('placePile')}
-                <InfoTip text={t('placePileHint')} />
-              </span>
-              <input
-                className="field"
-                inputMode="numeric"
-                value={pile}
-                onChange={(e) => setPile(digits(e.target.value))}
-              />
-            </label>
-            {cloud && (
-              <div className="w-44">
-                <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
-                  {t('placeExecutor')}
-                  <InfoTip text={t('placeExecutorHint')} />
+        <div className="shrink-0 lg:min-h-0 lg:w-[400px] lg:overflow-y-auto">
+          <div className="glass glass-strong grid gap-3 rounded-[28px] p-4">
+            <div className="grid grid-cols-2 items-end gap-3">
+              <div className="col-span-2">
+                <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('placeProduct')}
                 </span>
                 <Select
-                  ariaLabel={t('placeExecutor')}
-                  value={executor}
-                  onChange={(v) => setExecutor(v as 'cloud' | 'pc')}
-                  options={(['cloud', 'pc'] as const).map((v) => ({
-                    value: v,
-                    label: t(`executors.${v}`),
-                  }))}
+                  ariaLabel={t('placeProduct')}
+                  value={productId}
+                  onChange={(id) => {
+                    setProductId(id);
+                    setPhotos([]);
+                    setPhoto(null);
+                    setPhotoSize(null);
+                    void loadPhotos(id);
+                  }}
+                  placeholder={t('placeProduct')}
+                  searchable
+                  searchPlaceholder={t('placeProductSearch')}
+                  emptyText={t('placeNone')}
+                  options={catalogue.map((c) => ({ value: c.id, label: c.title, hint: c.channel }))}
                 />
               </div>
-            )}
-            <div className="w-44">
-              <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
-                {t('refineCount')}
-              </span>
-              <Select
-                ariaLabel={t('refineCount')}
-                value={count}
-                onChange={setCount}
-                options={['1', '2', '4'].map((v) => ({ value: v, label: v }))}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="w-52">
-              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
-                {t('placeFringe')}
-                <InfoTip text={t('placeFringeHint')} />
-              </span>
-              <Select
-                ariaLabel={t('placeFringe')}
-                value={fringe}
-                onChange={(v) => setFringe(v as 'none' | 'short' | 'long')}
-                options={(['none', 'short', 'long'] as const).map((v) => ({
-                  value: v,
-                  label: t(`fringes.${v}`),
-                }))}
-              />
-            </div>
-            {fringe !== 'none' && (
-              <label className="block w-32">
-                <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
-                  {t('placeFringeCm')}
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('placeWidth')}
+                  <InfoTip text={t('placeSizeHint')} />
                 </span>
                 <input
                   className="field"
                   inputMode="numeric"
-                  value={fringeCm}
-                  onChange={(e) => setFringeCm(digits(e.target.value).slice(0, 2))}
+                  value={width}
+                  onChange={(e) => setWidth(digits(e.target.value))}
                 />
               </label>
-            )}
-            <label className="block min-w-60 flex-1">
-              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
-                {t('placeNotes')}
-                <InfoTip text={t('placeNotesHint')} />
-              </span>
-              <input
-                className="field"
-                maxLength={300}
-                placeholder={t('placeNotesPlaceholder')}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </label>
-          </div>
+              <label className="block">
+                <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('placeLength')}
+                </span>
+                <input
+                  className="field"
+                  inputMode="numeric"
+                  value={length}
+                  onChange={(e) => setLength(digits(e.target.value))}
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('placeBase')}
+                  <InfoTip text={t('placeBaseHint')} />
+                </span>
+                <input
+                  className="field"
+                  inputMode="numeric"
+                  value={baseMm}
+                  onChange={(e) => setBaseMm(digits(e.target.value))}
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('placePile')}
+                  <InfoTip text={t('placePileHint')} />
+                </span>
+                <input
+                  className="field"
+                  inputMode="numeric"
+                  value={pile}
+                  onChange={(e) => setPile(digits(e.target.value))}
+                />
+              </label>
+              {cloud && (
+                <div>
+                  <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
+                    {t('placeExecutor')}
+                    <InfoTip text={t('placeExecutorHint')} />
+                  </span>
+                  <Select
+                    ariaLabel={t('placeExecutor')}
+                    value={executor}
+                    onChange={(v) => setExecutor(v as 'cloud' | 'pc')}
+                    options={(['cloud', 'pc'] as const).map((v) => ({
+                      value: v,
+                      label: t(`executors.${v}`),
+                    }))}
+                  />
+                </div>
+              )}
+              <div>
+                <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                  {t('refineCount')}
+                </span>
+                <Select
+                  ariaLabel={t('refineCount')}
+                  value={count}
+                  onChange={setCount}
+                  options={['1', '2', '4'].map((v) => ({ value: v, label: v }))}
+                />
+              </div>
+            </div>
 
-          {productId && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="flex items-center gap-1.5 px-3.5 text-sm text-muted">
-                {t('placePhoto')}
-                <InfoTip text={t(withRefs ? 'placeRefsHint' : 'placePhotoHint')} />
-              </span>
-              {photos.map((p) => {
-                const key = photoKey(p);
-                const main = !!photo && photoKey(photo) === key;
-                const ref = refs.includes(key);
-                return (
-                  <div key={key} className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPhoto(p);
-                        setPhotoSize(null);
-                      }}
-                      aria-pressed={main}
-                      className={`block h-14 w-14 overflow-hidden rounded-xl border-2 ${
-                        main ? 'border-accent' : ref ? 'border-line' : 'border-transparent'
-                      }`}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element -- the product's own photo */}
-                      <img src={photoSrc(p)} alt="" className="h-full w-full object-cover" />
-                    </button>
-                    {withRefs && !main && (
+            <div className="grid grid-cols-2 items-end gap-3">
+              <div>
+                <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
+                  {t('placeFringe')}
+                  <InfoTip text={t('placeFringeHint')} />
+                </span>
+                <Select
+                  ariaLabel={t('placeFringe')}
+                  value={fringe}
+                  onChange={(v) => setFringe(v as 'none' | 'short' | 'long')}
+                  options={(['none', 'short', 'long'] as const).map((v) => ({
+                    value: v,
+                    label: t(`fringes.${v}`),
+                  }))}
+                />
+              </div>
+              {fringe !== 'none' && (
+                <label className="block">
+                  <span className="mb-1.5 flex px-3.5 text-sm whitespace-nowrap text-muted">
+                    {t('placeFringeCm')}
+                  </span>
+                  <input
+                    className="field"
+                    inputMode="numeric"
+                    value={fringeCm}
+                    onChange={(e) => setFringeCm(digits(e.target.value).slice(0, 2))}
+                  />
+                </label>
+              )}
+              <label className="col-span-2 block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm text-muted">
+                  {t('placeNotes')}
+                  <InfoTip text={t('placeNotesHint')} />
+                </span>
+                <input
+                  className="field"
+                  maxLength={300}
+                  placeholder={t('placeNotesPlaceholder')}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </label>
+            </div>
+
+            {productId && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex items-center gap-1.5 px-3.5 text-sm text-muted">
+                  {t('placePhoto')}
+                  <InfoTip text={t(withRefs ? 'placeRefsHint' : 'placePhotoHint')} />
+                </span>
+                {photos.map((p) => {
+                  const key = photoKey(p);
+                  const main = !!photo && photoKey(photo) === key;
+                  const ref = refs.includes(key);
+                  return (
+                    <div key={key} className="relative">
                       <button
                         type="button"
-                        aria-label={t('placeRefToggle')}
-                        aria-pressed={ref}
-                        disabled={!ref && refsChosen >= maxRefs}
-                        onClick={() =>
-                          setRefs((r) => (ref ? r.filter((k) => k !== key) : [...r, key]))
-                        }
-                        className={`absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border shadow-sm ${
-                          ref
-                            ? 'border-accent bg-accent text-accent-foreground'
-                            : 'glass border-line text-transparent hover:text-muted'
+                        onClick={() => {
+                          setPhoto(p);
+                          setPhotoSize(null);
+                        }}
+                        aria-pressed={main}
+                        className={`block h-14 w-14 overflow-hidden rounded-xl border-2 ${
+                          main ? 'border-accent' : ref ? 'border-line' : 'border-transparent'
                         }`}
                       >
-                        <Check size={12} strokeWidth={3} aria-hidden="true" />
+                        {/* eslint-disable-next-line @next/next/no-img-element -- the product's own photo */}
+                        <img src={photoSrc(p)} alt="" className="h-full w-full object-cover" />
                       </button>
-                    )}
-                  </div>
-                );
-              })}
-              {withRefs && photos.length > 1 && (
-                <span className="text-xs text-muted">
-                  {t('placeRefs', { count: refsChosen, max: maxRefs })}
-                </span>
-              )}
-              {photos.length === 0 && (
-                <span className="text-xs text-muted">{t('placeNoPhotos')}</span>
-              )}
+                      {withRefs && !main && (
+                        <button
+                          type="button"
+                          aria-label={t('placeRefToggle')}
+                          aria-pressed={ref}
+                          disabled={!ref && refsChosen >= maxRefs}
+                          onClick={() =>
+                            setRefs((r) => (ref ? r.filter((k) => k !== key) : [...r, key]))
+                          }
+                          className={`absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border shadow-sm ${
+                            ref
+                              ? 'border-accent bg-accent text-accent-foreground'
+                              : 'glass border-line text-transparent hover:text-muted'
+                          }`}
+                        >
+                          <Check size={12} strokeWidth={3} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {withRefs && photos.length > 1 && (
+                  <span className="text-xs text-muted">
+                    {t('placeRefs', { count: refsChosen, max: maxRefs })}
+                  </span>
+                )}
+                {photos.length === 0 && (
+                  <span className="text-xs text-muted">{t('placeNoPhotos')}</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => file.current?.click()}
+                  className="flex h-14 items-center gap-1.5 rounded-xl border border-dashed border-line px-3 text-sm text-muted hover:text-foreground"
+                >
+                  <ImagePlus size={16} aria-hidden="true" />
+                  {t('placeUpload')}
+                </button>
+                <input
+                  ref={file}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void upload(f);
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => file.current?.click()}
-                className="flex h-14 items-center gap-1.5 rounded-xl border border-dashed border-line px-3 text-sm text-muted hover:text-foreground"
+                onClick={() => setTurn((v) => (v + 90) % 360)}
+                className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-foreground"
               >
-                <ImagePlus size={16} aria-hidden="true" />
-                {t('placeUpload')}
+                <RotateCcw size={15} aria-hidden="true" />
+                {t('placeTurn')}
               </button>
-              <input
-                ref={file}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) void upload(f);
-                }}
-              />
+              <button
+                type="button"
+                onClick={() => setCorners(START)}
+                className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-foreground"
+              >
+                <Undo2 size={15} aria-hidden="true" />
+                {t('placeReset')}
+              </button>
+              <span className="flex-1" />
+              {!ready && <span className="text-xs text-muted">{t('placeChoose')}</span>}
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={busy || !ready}
+                aria-busy={busy}
+                className="btn-primary flex w-auto items-center gap-2 px-5"
+              >
+                {busy && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
+
+                {t('placeSubmit')}
+              </button>
             </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTurn((v) => (v + 90) % 360)}
-              className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-foreground"
-            >
-              <RotateCcw size={15} aria-hidden="true" />
-              {t('placeTurn')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setCorners(START)}
-              className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-foreground"
-            >
-              <Undo2 size={15} aria-hidden="true" />
-              {t('placeReset')}
-            </button>
-            <span className="flex-1" />
-            {!ready && <span className="text-xs text-muted">{t('placeChoose')}</span>}
-            <button
-              type="button"
-              onClick={() => void submit()}
-              disabled={busy || !ready}
-              aria-busy={busy}
-              className="btn-primary flex w-auto items-center gap-2 px-5"
-            >
-              {busy && <RefreshCw size={15} className="animate-spin" aria-hidden="true" />}
-
-              {t('placeSubmit')}
-            </button>
+            {error && (
+              <p role="alert" className="px-3.5 text-xs text-rose-600 dark:text-rose-400">
+                {error}
+              </p>
+            )}
           </div>
-          {error && (
-            <p role="alert" className="px-3.5 text-xs text-rose-600 dark:text-rose-400">
-              {error}
-            </p>
-          )}
         </div>
       </div>
     </div>,
