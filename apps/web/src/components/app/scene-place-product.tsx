@@ -78,7 +78,9 @@ export function PlaceProduct({
   const [photoSize, setPhotoSize] = useState<{ w: number; h: number } | null>(null);
   const [width, setWidth] = useState('');
   const [length, setLength] = useState('');
-  const [thickness, setThickness] = useState('5');
+  const [baseMm, setBaseMm] = useState('5');
+  /** The pile above the base, mm; 0 = a flat weave (owner, 2026-12-01). */
+  const [pile, setPile] = useState('0');
   const [turn, setTurn] = useState(0);
   const [fringe, setFringe] = useState<'none' | 'short' | 'long'>('none');
   const [fringeCm, setFringeCm] = useState('5');
@@ -115,7 +117,8 @@ export function PlaceProduct({
       last: {
         widthCm?: number;
         lengthCm?: number;
-        thicknessMm?: number;
+        baseMm?: number;
+        pileMm?: number;
         fringe?: 'none' | 'short' | 'long' | null;
         fringeCm?: number | null;
       } | null;
@@ -133,7 +136,8 @@ export function PlaceProduct({
     if (!pick && r.last) {
       if (r.last.widthCm) setWidth(String(r.last.widthCm));
       if (r.last.lengthCm) setLength(String(r.last.lengthCm));
-      if (r.last.thicknessMm) setThickness(String(r.last.thicknessMm));
+      if (r.last.baseMm) setBaseMm(String(r.last.baseMm));
+      if (r.last.pileMm !== undefined) setPile(String(r.last.pileMm));
       if (r.last.fringe) setFringe(r.last.fringe);
       if (r.last.fringeCm) setFringeCm(String(r.last.fringeCm));
     }
@@ -244,7 +248,8 @@ export function PlaceProduct({
           photo,
           widthCm: Number(width),
           lengthCm: Number(length),
-          thicknessMm: Number(thickness),
+          baseMm: Number(baseMm),
+          pileMm: Number(pile || 0),
           corners,
           turn,
           fringe,
@@ -489,14 +494,26 @@ export function PlaceProduct({
             </label>
             <label className="block w-32">
               <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
-                {t('placeThickness')}
-                <InfoTip text={t('placeThicknessHint')} />
+                {t('placeBase')}
+                <InfoTip text={t('placeBaseHint')} />
               </span>
               <input
                 className="field"
                 inputMode="numeric"
-                value={thickness}
-                onChange={(e) => setThickness(digits(e.target.value))}
+                value={baseMm}
+                onChange={(e) => setBaseMm(digits(e.target.value))}
+              />
+            </label>
+            <label className="block w-32">
+              <span className="mb-1.5 flex items-center gap-1.5 px-3.5 text-sm whitespace-nowrap text-muted">
+                {t('placePile')}
+                <InfoTip text={t('placePileHint')} />
+              </span>
+              <input
+                className="field"
+                inputMode="numeric"
+                value={pile}
+                onChange={(e) => setPile(digits(e.target.value))}
               />
             </label>
             {cloud && (

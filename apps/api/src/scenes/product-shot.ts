@@ -11,7 +11,12 @@ export type Turn = (typeof TURNS)[number];
 export interface Placement {
   widthCm: number;
   lengthCm: number;
+  /** The whole thickness, base + pile (the PC's recipe takes this one). */
   thicknessMm: number;
+  /** The woven base (owner, 2026-12-01: base and pile are two things - a gunia's base is thin, its pile long). */
+  baseMm: number;
+  /** The pile's height above the base; 0 = no pile (a flat weave). */
+  pileMm: number;
   /** The product's 4 corners on the floor, as shares of the frame: far-left, far-right, near-right, near-left. */
   corners: [number, number][];
   turn: Turn;
@@ -31,10 +36,13 @@ export function parsePlacement(
 ): { ok: true; placement: Placement } | { ok: false; error: string } {
   const widthCm = Math.round(num(b?.['widthCm']));
   const lengthCm = Math.round(num(b?.['lengthCm']));
-  const thicknessMm = Math.round(num(b?.['thicknessMm'] ?? 5));
+  // an older form sends only thicknessMm: all of it is the base
+  const baseMm = Math.round(num(b?.['baseMm'] ?? b?.['thicknessMm'] ?? 5));
+  const pileMm = Math.round(num(b?.['pileMm'] ?? 0));
   if (!(widthCm >= 10 && widthCm <= 600)) return { ok: false, error: 'widthCm' };
   if (!(lengthCm >= 10 && lengthCm <= 600)) return { ok: false, error: 'lengthCm' };
-  if (!(thicknessMm >= 1 && thicknessMm <= 80)) return { ok: false, error: 'thicknessMm' };
+  if (!(baseMm >= 1 && baseMm <= 80)) return { ok: false, error: 'baseMm' };
+  if (!(pileMm >= 0 && pileMm <= 150)) return { ok: false, error: 'pileMm' };
   const raw = b?.['corners'];
   if (!Array.isArray(raw) || raw.length !== 4) return { ok: false, error: 'corners' };
   const corners: [number, number][] = [];
@@ -70,7 +78,9 @@ export function parsePlacement(
     placement: {
       widthCm,
       lengthCm,
-      thicknessMm,
+      thicknessMm: baseMm + pileMm,
+      baseMm,
+      pileMm,
       corners,
       turn: turn as Turn,
       fringe,

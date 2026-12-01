@@ -112,7 +112,9 @@ export class ProductShotsController {
         ? {
             widthCm: p['widthCm'],
             lengthCm: p['lengthCm'],
-            thicknessMm: p['thicknessMm'],
+            // shots before base and pile were apart: all of their thickness was the base
+            baseMm: p['baseMm'] ?? p['thicknessMm'],
+            pileMm: p['pileMm'] ?? 0,
             fringe: p['fringe'] ?? null,
             fringeCm: p['fringeCm'] ?? null,
           }

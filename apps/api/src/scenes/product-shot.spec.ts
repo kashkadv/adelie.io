@@ -27,6 +27,8 @@ describe('parsePlacement', () => {
         widthCm: 150,
         lengthCm: 200,
         thicknessMm: 4,
+        baseMm: 4,
+        pileMm: 0,
         corners,
         turn: 270,
         fringe: 'short',
@@ -38,6 +40,17 @@ describe('parsePlacement', () => {
     expect(parsePlacement({ widthCm: 150, lengthCm: 200, corners, fringe: 'all' })).toEqual({
       ok: false,
       error: 'fringe',
+    });
+  });
+
+  it('takes the base and the pile apart, the whole thickness for the PC', () => {
+    const r = parsePlacement({ widthCm: 150, lengthCm: 200, corners, baseMm: 6, pileMm: '60' });
+    expect(r.ok && [r.placement.baseMm, r.placement.pileMm, r.placement.thicknessMm]).toEqual([
+      6, 60, 66,
+    ]);
+    expect(parsePlacement({ widthCm: 150, lengthCm: 200, corners, pileMm: 200 })).toEqual({
+      ok: false,
+      error: 'pileMm',
     });
   });
 

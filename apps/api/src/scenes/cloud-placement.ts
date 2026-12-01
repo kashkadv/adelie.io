@@ -107,7 +107,8 @@ const EDGE_WORDS: Record<Edge, string> = {
 export interface PromptInput {
   widthCm: number;
   lengthCm: number;
-  thicknessMm: number;
+  baseMm: number;
+  pileMm: number;
   turn: Turn;
   fringe: Fringe;
   fringeCm: number;
@@ -122,20 +123,26 @@ export interface PromptInput {
 /** Extra product photos per request: with the main photo, the room, the map and the mock-up - within Gemini's 14. */
 export const MAX_REFS = 5;
 
+const cmText = (mm: number) => `${Math.round(mm / 5) / 2} cm`;
+
 /**
- * How thick it looks. Owner, 2026-12-01: a gunia placed at "10 mm" looked a little flat - the model takes the number
- * literally, and the mock-up is flat; a thick product is described as volume, not only as millimetres.
+ * How thick it looks - the base and the pile apart (owner, 2026-12-01: a gunia placed at "10 mm" looked a little flat;
+ * a gunia's base is thin and its pile long, a lizhnyk is all base). The model takes millimetres literally and the
+ * mock-up is flat, so the pile is described as volume.
  */
-export function volumeText(mm: number): string {
-  if (mm < 8)
-    return `It is a thin product, about ${mm} mm thick, lying flat and close to the floor.`;
-  if (mm < 25)
-    return `It is about ${mm} mm thick: its edges are visibly raised above the floor, with a thin soft side and a soft shadow under them.`;
-  const cm = Math.round(mm / 5) / 2;
+export function volumeText(baseMm: number, pileMm: number): string {
+  const base =
+    baseMm < 8
+      ? `Its woven base is thin, about ${baseMm} mm`
+      : `Its woven base is about ${baseMm} mm thick: the edges stand visibly above the floor with a soft side`;
+  if (pileMm <= 0)
+    return `${base}; it has no pile - a flat weave lying close to the floor, with a soft shadow under its edges.`;
+  if (pileMm < 20)
+    return `${base}, with a short dense pile about ${pileMm} mm high on top: a soft surface with a little depth and a soft shadow under the edges.`;
   return (
-    `It is a thick high-pile product: the pile stands about ${cm} cm above the floor. Show its full volume - ` +
-    'raised, rounded, irregular edges with the pile hanging over them, depth and shading inside the pile, and a soft ' +
-    'shadow under the edges on the floor. It must not look flat or printed on the floor.'
+    `${base}, with a long shaggy pile: strands about ${cmText(pileMm)} long standing up from it and lying over each other. ` +
+    'Show its full volume - raised, rounded, irregular edges with strands hanging over them onto the floor, depth and ' +
+    'shading between the strands, and a soft shadow under the edges. It must not look flat or printed on the floor.'
   );
 }
 
@@ -157,7 +164,7 @@ export function placementPrompt(p: PromptInput): string {
   const refs = Math.max(0, Math.min(MAX_REFS, Math.round(p.refs)));
   const room = 2 + refs;
   return [
-    `Image 1 is the main photo of a handmade wool product (a rug) seen from above, ${short} x ${long} cm, about ${p.thicknessMm} mm thick.`,
+    `Image 1 is the main photo of a handmade wool product (a rug) seen from above, ${short} x ${long} cm.`,
     refs === 1
       ? 'Image 2 is another photo of the SAME product (another view or a close-up): use it only for the texture, edges and colours.'
       : refs > 1
@@ -168,7 +175,7 @@ export function placementPrompt(p: PromptInput): string {
     `Place exactly this product lying flat on the floor of image ${room} so that its outline matches the red area and the mock-up: the same corners, not larger, not smaller, not moved.`,
     `Orientation: the top of the main photo is at ${top}, as in the mock-up; do not rotate or mirror it.`,
     'Keep the product identical to image 1: the same drawing - every shape in the same place, size and colour - the same pile or weave texture and the same colours.',
-    volumeText(p.thicknessMm),
+    volumeText(p.baseMm, p.pileMm),
     fringeText,
     p.notesEn,
     "A soft contact shadow, the room's light on the product. Do not draw any lines or marks. Do not change anything else in the room. Photorealistic interior photo.",

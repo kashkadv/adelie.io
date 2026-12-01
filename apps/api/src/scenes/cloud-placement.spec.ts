@@ -57,7 +57,8 @@ describe('placementPrompt', () => {
   const base = {
     widthCm: 150,
     lengthCm: 200,
-    thicknessMm: 15,
+    baseMm: 6,
+    pileMm: 0,
     turn: 0 as const,
     fringe: 'none' as const,
     fringeCm: 0,
@@ -123,10 +124,12 @@ describe('readGeminiImage', () => {
 });
 
 describe('volumeText', () => {
-  it('describes a thick product as volume, a thin one as flat', () => {
-    expect(volumeText(4)).toContain('thin product');
-    expect(volumeText(10)).toContain('edges are visibly raised');
-    expect(volumeText(50)).toContain('pile stands about 5 cm above the floor');
-    expect(volumeText(50)).toContain('must not look flat');
+  it('tells the base and the pile apart', () => {
+    expect(volumeText(4, 0)).toContain('no pile - a flat weave');
+    expect(volumeText(10, 0)).toContain('edges stand visibly above the floor');
+    expect(volumeText(5, 10)).toContain('short dense pile about 10 mm');
+    const gunia = volumeText(5, 60);
+    expect(gunia).toContain('strands about 6 cm long');
+    expect(gunia).toContain('must not look flat');
   });
 });

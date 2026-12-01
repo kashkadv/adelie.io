@@ -368,7 +368,9 @@ export async function runCloudPlacement(db: PrismaClient, jobId: string, userId:
   const prompt = placementPrompt({
     widthCm: p.widthCm,
     lengthCm: p.lengthCm,
-    thicknessMm: p.thicknessMm,
+    // shots queued before base and pile were apart: all of the thickness is the base
+    baseMm: p.baseMm ?? p.thicknessMm,
+    pileMm: p.pileMm ?? 0,
     turn: p.turn,
     fringe: p.fringe,
     fringeCm: p.fringeCm,
